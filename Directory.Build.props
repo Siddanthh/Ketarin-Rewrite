@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <Version>1.0.0-rc.33</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>Ketarin (rewrite)</Product>
+    <Description>Independent modern rewrite of Ketarin, an automated package downloader.</Description>
+    <Copyright>Original Ketarin: Canneverbe Limited and contributors. Rewrite: Ketarin rewrite contributors.</Copyright>
+    <Authors>Ketarin rewrite contributors</Authors>
+    <PackageLicenseExpression>GPL-2.0-only</PackageLicenseExpression>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(KetarinReleaseAudit)' == 'true'">
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1900;NU1903;NU1904;NU1905</WarningsAsErrors>
+  </PropertyGroup>
+</Project>
+
+

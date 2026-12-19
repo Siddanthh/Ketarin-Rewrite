@@ -1,0 +1,14 @@
+# Update checks, integrity and retention
+Ketarin compares available source and local metadata: size, last-modified, ETag, source identity or checksum. An available matching source digest can avoid a transfer. Unknown metadata is not proof a file is current.
+
+Advanced settings:
+- Change indicator variable tracks an explicit changing value. It cannot alone detect a changed binary with the same version.
+- Checksum type and variable specifies an expected hash.
+- Verify using checksum URL is an opt-in comparison against a publisher checksum document. Hashing large files takes time.
+- Delete the previous download removes the recorded prior package after successful replacement, subject to protection for retained/shared paths. Failed downloads should preserve previous packages.
+
+Version retention can keep all versions, keep last N, or use existing deletion/revision settings. Right-click Manage downloaded versions to inspect retained files or protect them. Install prompts allow selecting a saved version where several exist; historical setup uses recorded variable snapshots where available. Missing files cannot be installed.
+
+The Size column shows the saved file size; the progress cell shows transfer/pending size when available. An unknown total uses indeterminate progress rather than a fabricated percentage. Hover the progress cell during a download to see its rolling speed and estimated transfer time remaining. Unknown sizes omit a numeric ETA; stalled downloads show zero speed after a short sampling window. The estimate excludes verification and installation.
+
+During an active check or download batch, right-click selected pending jobs and choose **Prioritize selected jobs**. The selection moves ahead of other waiting jobs in displayed sort order without stopping active work. The most recently promoted selection takes precedence. Destination planning still completes before package writes, exclusive downloads still run alone, and deferred retries still wait until normal jobs complete. This only affects the current profile and batch; it does not add jobs, change the operation type, change the saved order, or reorder dependency-controlled installs.

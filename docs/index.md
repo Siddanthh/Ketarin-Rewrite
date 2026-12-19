@@ -1,0 +1,21 @@
+# Ketarin rewrite documentation
+This guide covers the independent .NET 10 rewrite. See the [original wiki](https://github.com/canneverbe/Ketarin/wiki) for historical background; legacy screens and instructions may differ.
+
+- [Getting started](getting-started.md) and [migration](migration.md)
+- [Download sources](download-sources.md)
+- [Variables and extraction](variables.md)
+- [Built-in variables and functions](variable-reference.md)
+- [Browser rendering](webview2.md)
+- [Profiles and interface](profiles.md)
+- [Update checks and version retention](updates.md)
+- [Scheduling and connection settings](scheduling.md)
+- [Setup and dependencies](setup.md)
+- [Commands and scripting](scripting.md)
+- [Plugins](plugins.md)
+- [Job conversion](conversion.md)
+- [Templates and portability](portability.md)
+- [Command-line reference](cli.md)
+- [Troubleshooting](troubleshooting.md)
+- [Build and release](build.md)
+- [Source layout and maintainability](source-layout.md)
+- [Security review and release checks](security-review.md)

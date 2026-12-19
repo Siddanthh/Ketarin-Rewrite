@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationIcon>ketarin-cli.ico</ApplicationIcon>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+<ItemGroup><Compile Include="../Ketarin.Desktop/DesktopPreferences.cs" Link="DesktopPreferences.cs" /><ProjectReference Include="../Ketarin.Core/Ketarin.Core.csproj" /></ItemGroup></Project>
+

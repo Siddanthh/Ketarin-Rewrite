@@ -1,0 +1,191 @@
+# Changelog
+
+## 1.0.0-rc.33
+
+- Use the shared script-editor menu and autocomplete in global and profile command settings, with language-aware snippets, validation/run shortcuts and remembered word wrap per command event and settings scope.
+- Keep scrolling while a setup instruction is dragged near the top or bottom of a long list; stop on leaving the edge, dropping or canceling.
+
+## 1.0.0-rc.32
+
+- Prioritize selected pending jobs during active check, update, force-download and chosen-folder download batches. Priority is run-local and preserves parallel limits, exclusive downloads, output conflict validation and dependency-ordered installs.
+- Apply the priority order to pending destination planning and downloads, and reorder deferred retries within the retry phase only.
+
+## 1.0.0-rc.31
+
+- Share setup-script context menus and remembered word wrap with before/after-download scripts.
+- Expand setup and variable context menus and add keyboard shortcuts for editing, duplication, reordering, toggling and removal. Add undo, redo and select-all to variable-aware text menus.
+- Fit owned dialogs within their monitor working area; make dependency lists resize their columns and support keyboard transfers.
+- Theme checkboxes, radio buttons, list and dropdown items and respect Windows contrast colours.
+
+## 1.0.0-rc.30
+
+- Sort available and required installation dependencies by Name or Category.
+- Animate setup instruction drag reordering when Windows animations are enabled.
+- Add a resizable custom setup script editor with remembered word wrap, language selection, validation, execution, snippets and editing commands.
+- Theme menu and context menu templates consistently across Windows styles.
+
+## 1.0.0-rc.29
+
+- Show rolling download speed and estimated transfer time remaining in the job progress tooltip, including rate-only reporting for unknown-size downloads and stalled-transfer feedback.
+- Report aggregate segmented-download bytes periodically even between percentage changes, and reset speed estimates when retrying from a new stream.
+
+## 1.0.0-rc.28
+
+- Add an enabled-by-default global fetched-page cache option and reuse GET responses across variable previews. Manual Load refreshes the source.
+- Save an optional positive regex match number per variable, defaulting to the first match and respecting right-to-left order.
+
+## 1.0.0-rc.27
+
+- Add safe duplicate job metadata reset, bulk editing, retry failed jobs menus, and unused-variable review.
+- Add optional setup descriptions, enabled toggles, single-step execution, timestamped installation events and persistent event/diagnostics visibility.
+- Suggest variable functions in autocomplete.
+
+## 1.0.0-rc.26
+
+- Add variable-name autocomplete, setup drag-and-drop, installation duration and automatic failure expansion.
+- Cancel individual jobs in standard check and download batches, while preserving other jobs.
+- Add download information and fresh resolved URL copying, and group before/after download commands under Commands.
+
+## 1.0.0-rc.25
+
+- Group installation activity into one collapsed row per job, with nested setup steps and their output. Display job results on the parent row.
+
+## 1.0.0-rc.24
+
+- Keep installation dialogs concise with expandable per-step output, readable failure summaries, and right-click Expand all / Collapse all. Preserve the full profile and CLI logs.
+
+## 1.0.0-rc.23
+
+- On matching version tags, automatically build, test and prepare a draft GitHub Release with the binary, source and checksum manifest. Keep normal branch and pull request builds read-only and require manual publication.
+- Pin SDK selection to the .NET 10 feature bands and validate the tag, bundle filenames and checksums before creating a draft.
+
+## 1.0.0-rc.22
+
+- Upgrade Newtonsoft.Json to 13.0.4 and Microsoft.Web.WebView2 SDK to 1.0.4370.26 while retaining .NET 10 LTS.
+- Review and retain the unaltered license and notice texts; update the release inventory checks to require the new versions.
+- Retain the online advisory gate. Local package signatures were checked with certificate revocation availability warnings.
+
+## 1.0.0-rc.21
+
+- Prepare matching versioned binary and source release archives with a SHA-256 manifest; reject stale builds and existing release directories.
+- Update the GitHub Actions workflow to current action major versions, disable persisted checkout credentials, run desktop regression tests, and upload the complete release bundle without publishing it.
+- Document the stable-release checklist and remaining online/runtime validation.
+
+## 1.0.0-rc.20
+
+- Bound buffered HTTP page and manifest responses to 32 MiB without limiting streamed package downloads.
+- Remove query strings from automatically inferred cross-origin Referer values and omit inferred HTTPS-to-HTTP Referer values. Preserve explicit Referer configuration.
+- Disable WebView2 site permission grants, password autosave, form autofill and external application launches. Keep the shared browser session and standard page rendering.
+- Make online direct/transitive NuGet advisory checks a release CI restore gate for high/critical vulnerabilities and unavailable advisory data. Existing dependency versions remain pinned until updates can be downloaded, reviewed and tested.
+
+## 1.0.0-rc.19
+
+- Extract workspace change tracking and concurrent job draft merging into UI-independent Core components; retain the desktop checkpoint and save policies.
+- Associate an XML profile's on-disk fingerprint with its loaded document so opening or canceling another profile cannot replace the active document's fingerprint. SQLite transaction and snapshot protections remain unchanged.
+- Add isolated coverage for checkpoint tracking, merge conflicts and XML snapshot ownership.
+
+## 1.0.0-rc.18
+
+- Share one-shot job variable and URL resolution, numeric version checks, and install dependency download checks between the desktop and CLI while retaining their existing messages and rules.
+- Reuse the setup path link/junction guard for both archive extraction and file operations, and consolidate normal job editor initialization.
+
+## 1.0.0-rc.17
+
+- Organize the main window, job editor, direct-download engine and variable resolver into responsibility-focused partial source files. Existing method bodies, public entry points, XAML event handlers and persistence semantics are preserved.
+- Document source ownership and the profile, download and persistence boundaries for contributors.
+
+## 1.0.0-rc.16
+
+- Open and switch between running profiles in the same window, using their existing workspace sessions and live progress, logs and cancellation controls.
+- Load other profiles on demand, release idle sessions, and retain sessions with running operations, open editors or unsaved changes. Preserve transactional SQLite saves and stale-snapshot protection.
+- Add concurrent profile navigation and conflicting-save regression tests.
+
+## 1.0.0-rc.15
+
+- Document the exact redistributed SDK and library licenses, and distinguish the separately installed WebView2 runtime and external tools.
+- Include the security policy in the distribution, and add release checks for dependency notices, runtime assets, clean source exports and consistent versions.
+
+## 1.0.0-rc.14
+
+- Detect legacy versus rewrite databases when adding or dropping profiles. Offer migration to a separate database, preserve the original, and do not register unrelated or unreadable database files.
+- Use exclusive destination creation for CLI migration and conversion.
+- Extend profile import tests to cover automatic format detection and canceled migration, and test a fresh extracted ZIP with optional desktop relaunch.
+
+## 1.0.0-rc.13
+
+- Keep background profile activity histories outside the worker's WPF log control. Append only the new run's entries, retaining the complete session log and latest error list.
+- Add repeated multi-profile scheduler, cancellation, actual timer, preserved-log and managed-memory soak tests.
+
+## 1.0.0-rc.12
+
+- Reject unsafe ZIP members before extracting, including excluded entries; do not fall back to another extractor when ZIP validation fails. Reject Windows device filenames and preflight destination links before copying.
+- Redact userinfo, fragments and common signed or credential-bearing query parameters in variable, HTTP and browser diagnostics.
+- Do not forward proxy authorization, overridden Host headers or cross-origin referrers during redirects.
+- Validate received size against known HTTP content length before replacing an existing package. Inspect dangling reparse points in structured file operations.
+
+## 1.0.0-rc.11
+
+- Skip full-profile XML serialization at unchanged operation checkpoints while preserving immediate and cancellation-time autosave. Avoid redundant writes of unchanged source versions and structured variable caches.
+- Avoid materializing an entire job list for the selection count and a redundant full SQLite payload for daily-backup schema validation.
+- Disable undo history in read-only activity and setup logs without truncating logs.
+- Add a 3,000-job checkpoint allocation and persistence regression test.
+
+## 1.0.0-rc.10
+
+- Improve resizing and high-DPI layouts: reflow variable fields and WebView2 options, preserve preview space, wrap Find and settings command controls, and allow smaller main/profile windows.
+- Keep setup form buttons accessible with scrollable forms and monitor-aware height limits; let conversion previews resize with the dialog.
+- Match proxy password styling to other input fields and disable C# validation for non-C# job commands.
+- Add responsive layout and theme regression tests at 125%, 150%, 200% simulated display scaling and compact window sizes.
+
+## 1.0.0-rc.9
+
+- Fix selected ComboBox labels for script languages and retained download versions by respecting the item's display template selector.
+
+## 1.0.0-rc.8
+
+- Use the same compact, rounded progress display with centered labels across job rows, the profile dashboard, setup dialogs and plugin downloads. Show byte counts for both plugin downloads and animate operations with unknown progress.
+
+## 1.0.0-rc.7
+
+- Add an optional global PowerShell 7 runtime setting for PowerShell scripts and setup commands, shared by desktop and CLI. Windows PowerShell 5.1 remains the default.
+
+## 1.0.0-rc.6
+
+- Add Create shortcut setup instructions for Start menu, user desktop and public desktop, with variables, arguments, working directory and custom icons.
+
+## 1.0.0-rc.5
+
+- Adopt the supplied terminal-style CLI icon and use the containing application icon for command-line tray notifications.
+
+## 1.0.0-rc.4
+
+- Adopt the supplied two-leaf green application icon (all seven sizes), retaining the Ketarin name.
+
+## 1.0.0-rc.3
+
+- Add offline silent-argument detection to Start process setup instructions, with confirmation before changing arguments.
+
+## 1.0.0-rc.2 - performance and reliability audit
+
+- Avoid constructing HTTP clients for cached-only display expansions.
+- Reuse parsed job search terms and avoid temporary arrays for filtered job counts.
+- Bound the shell file-icon cache and retain recently accessed icons.
+- Reuse progress-bar geometry and formatted labels between animation frames.
+- Avoid formatting detailed connection timing messages when detailed logging is disabled.
+
+## 1.0.0-rc.1 — first public release candidate
+
+- Modern .NET 10/WPF application with light, dark and black themes, profile dashboard, grouping, custom columns, keyboard shortcuts, and legacy job import.
+- Concurrent downloads, segmented transfers, HTTP metadata and checksum checks, mirror fallback, FTP/FTPS and SSH transfer support, and detailed network timing.
+- Native GitHub release, artifact, repository file and archive sources, SourceForge, GitLab, Forgejo and .NET releases.
+- WebView2 page rendering and downloads, JSONPath and CSS-selector extraction, automatic regex suggestions.
+- Shared, profile and category variables, version-history built-ins, retention and version-aware installs.
+- Scheduling, bandwidth limitation, job health, installation dependencies and ordered installation lists.
+- Structured archive, file, registry, service and task setup instructions; Batch, PowerShell, C# and Python commands.
+- Optional 7-Zip and Megatools, conservative source and setup conversion, legacy CLI compatibility.
+- Public-source packaging, original icon, credits, documentation and automated Windows build/test workflow.
+- Fixed disabled single-job silent update behavior.
+
+Known limitations: FileHippo and the legacy online job catalog are not supported. Browser verification may require user interaction. Compatibility with arbitrary legacy scripts and sites is not guaranteed.
+
+

@@ -1,0 +1,37 @@
+# Build output and local caches
+[Bb]in/
+[Oo]bj/
+.vs/
+.dotnet/
+.packages/
+.appdata/
+artifacts/
+publish/
+publish-*/
+test-temp/
+scratch-*/
+__pycache__/
+*.pyc
+*.log
+*.zip
+*.nupkg
+*.user
+*.suo
+*.tmp
+# Personal application state and downloaded files
+Database/
+WebView2/
+Tools/
+*.db
+*.db-*
+*.sqlite*
+*.ketarin-state.json
+desktop.json
+GlobalVariables.xml
+*.xml
+# Allow XML source documentation explicitly when needed.
+.env
+.env.*
+*.pfx
+*.pem
+*.key

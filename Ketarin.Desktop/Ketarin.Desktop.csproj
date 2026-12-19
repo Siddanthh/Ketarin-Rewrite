@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>ketarin.ico</ApplicationIcon>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable><DefineConstants>$(DefineConstants);DESKTOP_COMMAND</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Resource Include="ketarin.ico" />
+    <Compile Include="../Ketarin.Cli/LegacyCommand.cs" Link="LegacyCommand.cs" />
+    <Compile Include="../Ketarin.Cli/TrayIndicator.cs" Link="TrayIndicator.cs" />
+    <Compile Include="../Ketarin.Cli/CommandWorkspace.cs" Link="CommandWorkspace.cs" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <ProjectReference Include="../Ketarin.Core/Ketarin.Core.csproj" />
+  </ItemGroup>
+</Project>
+

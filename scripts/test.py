@@ -1,0 +1,67 @@
+"""Run release-build smoke tests in isolated per-test environments."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--publish-dir", type=Path, default=ROOT / "artifacts/publish")
+parser.add_argument("--only", nargs="+", help="Run tests whose names contain any of these strings")
+parser.add_argument("--include-desktop", action="store_true")
+parser.add_argument("--include-ftps", action="store_true")
+parser.add_argument("--temp-dir", type=Path, default=ROOT / "artifacts/test-temp", help="Writable parent for isolated fixtures")
+parser.add_argument("--no-restore", action="store_true", help="Use already-restored C# test projects")
+args = parser.parse_args()
+log_dir = ROOT / "artifacts/test-logs"
+log_dir.mkdir(parents=True, exist_ok=True)
+cases = []
+for project in ("browser-core", "transfer-core", "regex-suggestion"):
+    csproj = next((ROOT / "tests" / project).glob("*.csproj"))
+    cases.append((project, ["dotnet", "run", "--project", str(csproj), "-c", "Release"] + (["--no-restore"] if args.no_restore else []), {}))
+for script in sorted((ROOT / "tests").glob("*_smoke.py")):
+    if script.stem == "ftps_smoke" and not args.include_ftps:
+        continue
+    cases.append((script.stem, [sys.executable, "-S", str(script)], {}))
+if args.include_desktop:
+    csproj = next((ROOT / "tests/desktop-backup").glob("*.csproj"))
+    command = ["dotnet", "run", "--project", str(csproj), "-c", "Release"] + (["--no-restore"] if args.no_restore else [])
+    for fixture in ("UI_AUDIT", "FIND_PARITY", "INSTALL_LOG", "DEPENDENCIES", "SETUP_EDITOR", "SETTINGS_SCRIPTS", "SCRIPT_LABELS", "SHORTCUT", "SILENT_ARGUMENTS", "PERFORMANCE", "CHECKPOINTS", "SOAK", "LARGE_PROFILE", "JOB_TYPING", "GITHUB_SOURCES", "PROFILE_IMPORT", "PROFILE_NAVIGATION", "PRIORITIZATION"):
+        cases.append(("desktop-" + fixture.lower(), command, {"KETARIN_TEST_" + fixture: "1"}))
+if args.only:
+    cases = [case for case in cases if any(x.lower() in case[0].lower() for x in args.only)]
+if not cases:
+    parser.error("No matching tests.")
+temp_parent = args.temp_dir.resolve()
+temp_parent.mkdir(parents=True, exist_ok=True)
+failures = []
+for name, command, extra in cases:
+    with tempfile.TemporaryDirectory(prefix="ketarin-test-", dir=temp_parent) as tmp:
+        temp = Path(tmp)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("KETARIN_TEST_")}
+        if "KETARIN_TEST_OPENSSL" in os.environ:
+            env["KETARIN_TEST_OPENSSL"] = os.environ["KETARIN_TEST_OPENSSL"]
+        env.update(KETARIN_SHARED_VARIABLES=str(temp / "globals.xml"),
+                   KETARIN_UI_PREFERENCES=str(temp / "desktop.json"),
+                   KETARIN_TEST_PUBLISH_DIR=str(args.publish_dir.resolve()),
+                   TEMP=tmp, TMP=tmp,
+                   DOTNET_CLI_TELEMETRY_OPTOUT="1",
+                   **extra)
+        print(f"RUN  {name}", flush=True)
+        with (log_dir / (name + ".log")).open("wb") as log:
+            try:
+                result = subprocess.run(command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=480)
+                passed = result.returncode == 0
+            except (subprocess.TimeoutExpired, OSError) as error:
+                log.write(str(error).encode("utf-8"))
+                passed = False
+        print(f"{'PASS' if passed else 'FAIL'} {name}", flush=True)
+        if not passed:
+            failures.append(name)
+print(f"{len(cases) - len(failures)}/{len(cases)} passed", flush=True)
+if failures:
+    print("Failed: " + ", ".join(failures))
+sys.exit(bool(failures))
+

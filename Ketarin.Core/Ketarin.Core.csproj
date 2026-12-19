@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <InternalsVisibleTo Include="Ketarin.Cli" />
+    <InternalsVisibleTo Include="Ketarin.Desktop" />
+    <InternalsVisibleTo Include="Ketarin.InlineHook" />
+    <InternalsVisibleTo Include="Ketarin.RegexSuggestionTests" />
+    <Compile Remove="PowerShellCompatibility/*.cs" />
+  </ItemGroup>
+  <Target Name="EmbedPowerShellCompatibility" BeforeTargets="AssignTargetPaths"
+          Condition="'$(OS)' == 'Windows_NT'">
+    <!-- Windows PowerShell runs on .NET Framework and cannot load the .NET 10 engine. -->
+    <PropertyGroup>
+      <PowerShellTypes>$(IntermediateOutputPath)Ketarin.PowerShell.Types.dll</PowerShellTypes>
+      <FrameworkRuntime>$(WINDIR)\Microsoft.NET\Framework\v4.0.30319</FrameworkRuntime>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ItemGroup>
+      <PowerShellTypeSource Include="PowerShellCompatibility/*.cs" />
+      <PowerShellTypeSource Include="LegacyScriptRows.cs" />
+    </ItemGroup>
+    <Csc Sources="@(PowerShellTypeSource)" TargetType="library" OutputAssembly="$(PowerShellTypes)"
+         References="$(FrameworkRuntime)\mscorlib.dll;$(FrameworkRuntime)\System.dll;$(FrameworkRuntime)\System.Xml.dll;$(FrameworkRuntime)\System.Data.dll"
+         NoConfig="true" NoStandardLib="true" Deterministic="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(PowerShellTypes)" LogicalName="Ketarin.PowerShell.Types.dll" />
+    </ItemGroup>
+  </Target>
+</Project>

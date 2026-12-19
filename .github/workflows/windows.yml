@@ -1,0 +1,101 @@
+name: Windows build
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).SelectSingleNode("/Project/PropertyGroup/Version").InnerText
+          if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$' -or $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "The git tag must match Directory.Build.props: v$version"
+          }
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: dotnet --version
+      - run: dotnet restore Ketarin.sln --configfile NuGet.Config -p:KetarinReleaseAudit=true
+      - run: dotnet build Ketarin.sln -c Release --no-restore
+      - run: ./scripts/build.ps1 -NoRestore
+      - run: python scripts/test.py --include-desktop
+      - run: python scripts/prepare-release.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-logs
+          path: artifacts/test-logs
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ketarin-release
+          path: artifacts/release/
+          if-no-files-found: error
+
+  draft-release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: draft-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Ketarin-release
+          path: release
+      - name: Verify release bundle
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)$') {
+            throw 'Invalid release tag'
+          }
+          $version = $Matches[1]
+          $expected = @("Ketarin-Source-$version.zip", "Ketarin-Windows-x64-$version.zip")
+          $files = @(Get-ChildItem -LiteralPath release -Force)
+          if ($files.Count -ne 3 -or @($files | Where-Object { $_.PSIsContainer -or $_.Name -cnotin ($expected + 'SHA256SUMS.txt') }).Count -ne 0) {
+            throw 'Unexpected release bundle contents'
+          }
+          $lines = @(Get-Content -LiteralPath release/SHA256SUMS.txt)
+          if ($lines.Count -ne 2) { throw 'Invalid checksum manifest' }
+          $seen = @()
+          foreach ($line in $lines) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+)$') { throw 'Invalid checksum entry' }
+            $digest = $Matches[1]
+            $filename = $Matches[2]
+            if ($filename -cnotin $expected -or $filename -cin $seen) { throw 'Unexpected or duplicate checksum entry' }
+            $seen += $filename
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path release $filename)).Hash
+            if ($actual -ne $digest) { throw "Checksum mismatch: $filename" }
+          }
+      - name: Create draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.Substring(1)
+          $arguments = @('release', 'create', $tag, '--repo', $env:GITHUB_REPOSITORY, '--verify-tag',
+            '--draft', '--generate-notes', '--title', "Ketarin $version")
+          if ($version.Contains('-')) { $arguments += @('--prerelease', '--latest=false') }
+          $arguments += @("release/Ketarin-Source-$version.zip", "release/Ketarin-Windows-x64-$version.zip", 'release/SHA256SUMS.txt')
+          & gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed; inspect GitHub Releases before retrying.' }

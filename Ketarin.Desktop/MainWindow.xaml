@@ -1,0 +1,454 @@
+<Window x:Class="Ketarin.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Ketarin.Desktop"
+        xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
+        Title="Ketarin" Icon="ketarin.ico" Width="1120" Height="730" MinWidth="640" MinHeight="420"
+        FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}"
+        Closing="WindowClosing" PreviewKeyDown="JobViewKeyDown"
+        AllowDrop="True" DragOver="BackupDragOver" Drop="BackupDrop">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibility"/>
+        <Style x:Key="JobToolbarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+        </Style>
+        <Style x:Key="JobToolbarArrow" TargetType="Button" BasedOn="{StaticResource JobToolbarButton}">
+            <Setter Property="MinWidth" Value="23"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="Content" Value="▾"/>
+        </Style>
+        <Style x:Key="IdleMenuItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+            <Setter Property="IsEnabled" Value="{Binding IsEnabled, ElementName=JobActions}"/>
+        </Style>
+        <Style x:Key="ProfileMenuItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+            <Setter Property="Visibility" Value="{Binding Visibility, ElementName=JobsView}"/>
+        </Style>
+        <Style x:Key="ProfileIdleMenuItem" TargetType="MenuItem" BasedOn="{StaticResource IdleMenuItem}">
+            <Setter Property="Visibility" Value="{Binding Visibility, ElementName=JobsView}"/>
+        </Style>
+        <Style x:Key="ProfileRowButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RowHighlight" Background="{TemplateBinding Background}" BorderThickness="1"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RowHighlight" Property="Background" Value="{DynamicResource Surface}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="RowHighlight" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="10,2">
+            <DockPanel>
+                <Button x:Name="ProfilesBack" DockPanel.Dock="Left" Content="‹ Profiles" Click="BackToDashboard"
+                        Style="{StaticResource JobToolbarButton}" Visibility="Collapsed" Margin="0,0,10,0"/>
+                <TextBlock x:Name="FileLabel" Foreground="{DynamicResource Text}" FontWeight="SemiBold"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+        <Menu x:Name="FileActions" DockPanel.Dock="Top" Margin="10,0,10,4"
+              Background="{DynamicResource Canvas}" Foreground="{DynamicResource Text}">
+            <MenuItem Header="_File" Padding="10,4">
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="New workspace" Click="NewBackup"
+                          Visibility="{Binding Visibility, ElementName=Dashboard}"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Add profiles" Click="AddProfiles"
+                          Visibility="{Binding Visibility, ElementName=Dashboard}"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Migrate legacy database" Click="MigrateLegacyDatabase"
+                          Visibility="{Binding Visibility, ElementName=Dashboard}"/>
+                <MenuItem Style="{StaticResource ProfileIdleMenuItem}" Header="New application" Click="AddApplicationFromMenu" InputGestureText="Ctrl+N"/>
+                <Separator/>
+                <MenuItem Style="{StaticResource ProfileIdleMenuItem}" Header="Reload" Click="ReloadBackup"/>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Import">
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="Ketarin XML backup or template" Click="ImportJobs"/>
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="PAD file" Click="ImportPad"/>
+                </MenuItem>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Export selected&#x2026;" Click="ExportSelected"/>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Export all&#x2026;" Click="ExportAll"/>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Export selected as template&#x2026;" Click="ExportTemplate"/>
+                <Separator Visibility="{Binding Visibility, ElementName=JobsView}"/>
+                <MenuItem Header="Exit" Click="ExitKetarin"/>
+            </MenuItem>
+            <MenuItem x:Name="ProfileViewMenu" Header="_View" Padding="10,4">
+                <MenuItem x:Name="ThemeMenu" Header="Theme">
+                    <MenuItem Header="Light" Tag="Light" IsCheckable="True" Click="ChooseTheme"/>
+                    <MenuItem Header="Dark" Tag="Dark" IsCheckable="True" Click="ChooseTheme"/>
+                    <MenuItem Header="Black" Tag="Black" IsCheckable="True" Click="ChooseTheme"/>
+                </MenuItem>
+                <Separator Visibility="{Binding Visibility, ElementName=JobsView}"/>
+                <MenuItem Style="{StaticResource ProfileIdleMenuItem}" Header="Refresh custom column values" Click="RefreshCustomColumns"/>
+                <MenuItem x:Name="GroupJobs" Style="{StaticResource ProfileMenuItem}" Header="Show groups" IsCheckable="True" Click="GroupingChanged"/>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Find" InputGestureText="Ctrl+F" Click="ShowFind" IsEnabled="{Binding IsVisible, ElementName=JobsView}"/>
+                <Separator Visibility="{Binding Visibility, ElementName=JobsView}"/>
+                <MenuItem x:Name="ShowLog" Style="{StaticResource ProfileMenuItem}" Header="Show log" IsCheckable="True" InputGestureText="Ctrl+L"
+                          IsChecked="{Binding IsExpanded, ElementName=ActivityPanel, Mode=TwoWay}"/>
+                <MenuItem x:Name="AutoScrollLog" Style="{StaticResource ProfileMenuItem}" Header="Auto-scroll log" IsCheckable="True" IsChecked="True" Click="ViewPreferenceChanged"/>
+                <MenuItem x:Name="AutoScrollJobs" Style="{StaticResource ProfileMenuItem}" Header="Auto-scroll applications" IsCheckable="True" Click="ViewPreferenceChanged"/>
+                <MenuItem x:Name="ShowStatusBar" Style="{StaticResource ProfileMenuItem}" Header="Show status bar" IsCheckable="True" Click="ViewPreferenceChanged"/>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Last operation errors…" Click="ShowOperationErrors"/>
+            </MenuItem>
+            <MenuItem x:Name="ProfileToolsMenu" Header="_Tools" Padding="10,4" Visibility="{Binding Visibility, ElementName=JobsView}">
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Choose applications to install&#x2026;" Click="ChooseApplicationsToInstall"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Remap download paths&#x2026;" Click="RemapDownloadPaths"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Enable GitHub Releases API for matching jobs&#x2026;" Click="EnableGitHubReleases"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Convert jobs&#x2026;" Click="ConvertJobs"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update all and install updates" Click="UpdateAllAndInstall"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Refresh selected job from template" Click="RefreshPrototype"/>
+                <MenuItem Header="Audit workspace" Click="AuditBackup"/>
+                <Separator/>
+                <MenuItem Header="Job diagnostics" IsCheckable="True" IsEnabled="{Binding IsVisible, ElementName=JobsView}"
+                          IsChecked="{Binding IsExpanded, ElementName=DiagnosticsPanel, Mode=TwoWay}"/>
+                <MenuItem Header="Job links and downloads">
+                    <MenuItem Header="Open job website" Click="OpenJobWebsite"/>
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="Resolve URLs" Click="ResolveSelected"/>
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="Copy URL" Click="CopyUrl"/>
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="Preview target" Click="PreviewTarget"/>
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="Download to target" Click="DownloadToTarget"/>
+                    <MenuItem Style="{StaticResource IdleMenuItem}" Header="Download to chosen location" Click="DownloadSelected"/>
+                </MenuItem>
+            </MenuItem>
+            <MenuItem Header="_Preferences" Padding="10,4">
+                <MenuItem Header="Global settings&#x2026;" Click="EditGlobalSettings"/>
+                <MenuItem Style="{StaticResource ProfileMenuItem}" Header="Profile settings&#x2026;" Click="EditDownloadPreferences" InputGestureText="Ctrl+T"/>
+                <Separator Visibility="{Binding Visibility, ElementName=JobsView}"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Shared global variables" Click="EditSharedVariables"/>
+                <MenuItem Style="{StaticResource ProfileIdleMenuItem}" Header="Profile variables" Click="EditProfileVariables"/>
+                <MenuItem Style="{StaticResource IdleMenuItem}" Header="Import legacy global variables" Click="ImportLegacyGlobals" Visibility="{Binding Visibility, ElementName=Dashboard}"/>
+                <Separator/>
+                <MenuItem x:Name="RememberWindow" Header="Remember window position and size" IsCheckable="True" Click="ViewPreferenceChanged"/>
+                <MenuItem x:Name="OpenWebsiteOnDoubleClick" Style="{StaticResource ProfileMenuItem}" Header="Open website on job double-click" IsCheckable="True" Click="ViewPreferenceChanged"/>
+                <MenuItem x:Name="MinimizeToTray" Header="Minimize to tray" IsCheckable="True" Click="ViewPreferenceChanged"/>
+            </MenuItem>
+            <MenuItem Header="_Help" Padding="10,4">
+                <MenuItem Header="Tutorial" Click="OpenTutorial" InputGestureText="F1"/>
+                <MenuItem Header="About Ketarin" Click="ShowAbout"/>
+            </MenuItem>
+        </Menu>
+        <DockPanel x:Name="ProfileActivity" DockPanel.Dock="Bottom" LastChildFill="False" Visibility="{Binding Visibility, ElementName=JobsView}">
+        <StatusBar x:Name="ProfileStatusBar" DockPanel.Dock="Bottom" Visibility="{Binding IsChecked, ElementName=ShowStatusBar, Converter={StaticResource BooleanToVisibility}}">
+            <TextBlock x:Name="Status" Text="Ready"/>
+            <Separator/>
+            <TextBlock x:Name="SelectionStatus"/>
+            <Separator/>
+            <TextBlock x:Name="JobStatusCounts"/>
+        </StatusBar>
+        <Expander x:Name="ActivityPanel" DockPanel.Dock="Bottom" Header="Log" Margin="12,2,12,4" Expanded="ViewPreferenceChanged" Collapsed="ViewPreferenceChanged">
+            <DockPanel Margin="0,5,0,0">
+                <WrapPanel DockPanel.Dock="Top">
+                    <Button Content="Copy log" Click="CopyLog"/>
+                    <Button Content="Save log" Click="SaveLog"/>
+                    <Button Content="Clear" Click="ClearLog"/>
+                </WrapPanel>
+                <TextBox x:Name="Log" Height="140" IsReadOnly="True" IsUndoEnabled="False" FontFamily="Consolas" FontSize="12"
+                         TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+            </DockPanel>
+        </Expander>
+        <primitives:Thumb x:Name="ActivityLogGrip" DockPanel.Dock="Bottom" Height="9" Margin="12,0"
+                          Cursor="SizeNS" Focusable="True" ToolTip="Resize log"
+                          AutomationProperties.Name="Resize log" DragDelta="ResizeActivityLog"
+                          DragCompleted="FinishActivityLogResize" PreviewKeyDown="ResizeActivityLogWithKeyboard"
+                          Visibility="{Binding IsExpanded, ElementName=ActivityPanel, Converter={StaticResource BooleanToVisibility}}">
+            <primitives:Thumb.Template>
+                <ControlTemplate TargetType="{x:Type primitives:Thumb}">
+                    <Grid Background="Transparent">
+                        <Border x:Name="GripLine" Width="48" Height="2" Background="{DynamicResource Line}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="GripLine" Property="Background" Value="{DynamicResource Muted}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="GripLine" Property="Background" Value="{DynamicResource Text}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </primitives:Thumb.Template>
+        </primitives:Thumb>
+        </DockPanel>
+        <Grid>
+        <DockPanel x:Name="Dashboard" Margin="26,22">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                <TextBlock Text="Profiles" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                <WrapPanel>
+                    <Button Content="Add profiles" Click="AddProfiles" Style="{StaticResource PrimaryButton}"
+                            IsEnabled="{Binding IsEnabled, ElementName=JobActions}"/>
+                    <Button Content="New workspace" Click="NewBackup" IsEnabled="{Binding IsEnabled, ElementName=JobActions}"/>
+                    <Button Content="Migrate legacy database" Click="MigrateLegacyDatabase" IsEnabled="{Binding IsEnabled, ElementName=JobActions}"/>
+                    <Button x:Name="CancelDashboardButton" Content="Cancel all runs" Click="CancelDashboardRuns" Visibility="Collapsed"/>
+                </WrapPanel>
+                <TextBlock x:Name="NoProfiles" Text="Add a Ketarin database or XML backup to get started."
+                           Foreground="{DynamicResource Muted}" Margin="0,14,0,0"/>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="ProfileCards">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="225"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.ColumnSpan="3" Style="{StaticResource ProfileRowButton}" Click="OpenProfileRow"
+                                            Tag="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}"/>
+                                    <StackPanel Margin="8,9,12,9" VerticalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+                                        <TextBlock Text="{Binding LatestRun}" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource Muted}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,18,0" IsHitTestVisible="False">
+                                        <local:JobProgressCell Height="16" Active="True" Maximum="{Binding ProgressMaximum}"
+                                             Value="{Binding Completed, Mode=OneWay}" Label="{Binding ProgressText}"
+                                             ToolTip="{Binding ProgressText}" AutomationProperties.Name="{Binding ProgressText}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Errors…" Click="ShowProfileErrors" Tag="{Binding}"
+                                                Visibility="{Binding HasErrors, Converter={StaticResource BooleanToVisibility}}"/>
+                                        <Button Content="{Binding CheckButtonText}" Click="CheckProfile" Tag="{Binding}"
+                                                IsEnabled="{Binding CanCheck}" MinWidth="85"/>
+                                        <Button Content="{Binding UpdateButtonText}" Click="UpdateProfile" Tag="{Binding}"
+                                                IsEnabled="{Binding CanUpdate}" MinWidth="96"
+                                                Style="{StaticResource PrimaryButton}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </DockPanel>
+        <Grid x:Name="JobsView" Margin="10,0,10,6" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <WrapPanel x:Name="FindPanel" Grid.Row="2" Orientation="Horizontal" Visibility="Collapsed" Margin="0,5,0,2">
+                <Label Content="Search" Target="{Binding ElementName=Search}"/>
+                <TextBox x:Name="Search" Width="220" TextChanged="FilterChanged"/>
+                <Label Content="Category" Target="{Binding ElementName=Categories}" Margin="8,0,0,0"/>
+                <ComboBox x:Name="Categories" Width="150" SelectionChanged="CategoryChanged"/>
+                <CheckBox x:Name="EnabledOnly" Content="Show enabled applications" IsThreeState="True"
+                          IsChecked="{x:Null}" VerticalAlignment="Center" Margin="12,0"
+                          Checked="FilterChanged" Unchecked="FilterChanged" Indeterminate="FilterChanged"/>
+                <TextBlock x:Name="JobCount" VerticalAlignment="Center"/>
+                <Button Content="Close find" Click="CloseFind" Margin="8,0,0,0" ToolTip="Esc"/>
+            </WrapPanel>
+            <DataGrid x:Name="Jobs" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                      SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False"
+                      ContextMenuOpening="UpdateDownloadedFileMenu"
+                      HeadersVisibility="Column" RowHeight="20" ColumnHeaderHeight="23" FontSize="12"
+                      AlternatingRowBackground="{DynamicResource Surface}"
+                      VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                      MouseDoubleClick="JobDoubleClick" PreviewMouseDown="SelectJobForContextMenu"
+                      PreviewTextInput="JumpToTypedJob" IsKeyboardFocusWithinChanged="ResetJobTypingOnFocusLoss"
+                      SelectionChanged="JobSelected" Sorting="SortJobs" LoadingRow="JobsLoadingRow">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.CellStyle>
+                    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                        <Setter Property="Padding" Value="4,0"/>
+                    </Style>
+                </DataGrid.CellStyle>
+                <DataGrid.ColumnHeaderStyle>
+                    <Style TargetType="primitives:DataGridColumnHeader" BasedOn="{StaticResource {x:Type primitives:DataGridColumnHeader}}">
+                        <Setter Property="Padding" Value="5,0"/>
+                        <Setter Property="ContextMenu">
+                            <Setter.Value><ContextMenu Opened="OpenColumnMenu"/></Setter.Value>
+                        </Setter>
+                    </Style>
+                </DataGrid.ColumnHeaderStyle>
+                <DataGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Check selection" Click="CheckSelected" InputGestureText="Ctrl+Shift+U"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update selection" Click="UpdateSelection" InputGestureText="Ctrl+U"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Force download selection" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
+                        <MenuItem x:Name="PrioritizeSelectedJobsAction" Header="Prioritize selected jobs" Click="PrioritizeSelectedJobs" IsEnabled="False"
+                                  ToolTip="Move pending jobs to the front of this run without interrupting active jobs."/>
+                        <MenuItem x:Name="CancelSelectedJobsAction" Header="Cancel selected jobs" Click="CancelSelectedJobs" IsEnabled="False"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Install selection" Click="InstallJob"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update and install selection" Click="UpdateAndInstallSelection"/>
+                        <Separator/>
+                        <MenuItem x:Name="OpenDownloadedFileAction" Header="Open downloaded file" Click="OpenDownloadedFile" InputGestureText="Ctrl+Shift+Enter"/>
+                        <MenuItem Header="Open output folder" Click="OpenOutputFolder" InputGestureText="Ctrl+Enter"/>
+                        <MenuItem Header="Download information..." Click="ShowDownloadInformation"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Copy resolved download URL" Click="CopyResolvedDownloadUrl"/>
+                        <MenuItem x:Name="DownloadedPropertiesAction" Header="File properties" Click="ShowFileProperties" InputGestureText="F9"/>
+                        <MenuItem x:Name="RenameDownloadedFileAction" Header="Rename downloaded file" Click="RenameDownloadedFile" InputGestureText="F2"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Manage downloaded versions..." Click="ManageDownloadedVersions"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Commands">
+                            <MenuItem Header="Run before-download commands" Click="RunPreHooks"/>
+                            <MenuItem Header="Run after-download commands" Click="RunPostHooks"/>
+                        </MenuItem>
+                        <Separator/>
+                        <MenuItem Header="Edit job" Click="EditJob" InputGestureText="Enter"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Edit selected jobs..." Click="BulkEditJobs"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Duplicate" Click="DuplicateJob"/>
+                        <MenuItem Header="Enable / disable" Click="ToggleJob"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Remove" Click="RemoveJob" InputGestureText="Del"/>
+                        <MenuItem Header="Copy jobs as XML" Click="CopyJobs" InputGestureText="Ctrl+C"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Paste jobs from XML" Click="PasteJobs" InputGestureText="Ctrl+V"/>
+                        <MenuItem Header="Select all visible" InputGestureText="Ctrl+A" Click="SelectVisibleJobs"/>
+                        <MenuItem Header="Invert visible selection" Click="InvertSelection" InputGestureText="Ctrl+I"/>
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
+                <DataGrid.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Margin="4,0">
+                                    <Button Content="{Binding Name}" Click="SelectJobGroup" FontWeight="SemiBold" Padding="3,2"
+                                            Margin="0" Cursor="Hand" ToolTip="Select applications in this group"
+                                            Foreground="{DynamicResource Text}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="GroupHighlight" Padding="{TemplateBinding Padding}" Background="Transparent">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="GroupHighlight" Property="Background" Value="{DynamicResource Surface}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="GroupHighlight" Property="Background" Value="{DynamicResource Surface}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </Border>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </DataGrid.GroupStyle>
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Application" SortMemberPath="Name" Width="195" MinWidth="50">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <DockPanel ToolTip="{Binding IconDescription}">
+                                    <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="16" Height="16" Margin="1,0,4,0"/>
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="83"/>
+                    <DataGridTextColumn Header="Last updated" Binding="{Binding LastUpdated, StringFormat=g}" Width="132"/>
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeLabel}" SortMemberPath="Size" Width="90"/>
+                    <DataGridTemplateColumn Header="Progress" SortMemberPath="Progress" Width="180" MinWidth="160">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <local:JobProgressCell Value="{Binding Progress}" Indeterminate="{Binding IsIndeterminate}"
+                                             Active="{Binding ProgressActive}" Fill="{Binding ProgressColor}" Label="{Binding ProgressLabel}"
+                                             Height="16" Margin="2,0" Visibility="{Binding ProgressVisibility}" ToolTip="{Binding ProgressTooltip}" ToolTipService.ShowDuration="60000"
+                                             AutomationProperties.Name="{Binding ProgressLabel}"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Target" Binding="{Binding DisplayTarget}" SortMemberPath="Target" Width="240" MinWidth="50">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                <Setter Property="ToolTip" Value="{Binding DisplayTarget}"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="105"/>
+                    <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="105"/>
+                    <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding Enabled, Mode=OneWay}" Width="80"/>
+                    <DataGridCheckBoxColumn Header="Check only" Binding="{Binding CheckOnly, Mode=OneWay}" Width="90"/>
+                    <DataGridTextColumn Header="Last result" Binding="{Binding Result}" Width="220"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <DockPanel Grid.Row="3" Margin="0,6,0,2">
+                <Button x:Name="CancelRun" Content="Cancel" Click="CancelOperation" IsEnabled="False" DockPanel.Dock="Right"
+                        Style="{StaticResource JobToolbarButton}" Margin="6,0,0,0"
+                        Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BooleanToVisibility}}"/>
+                <WrapPanel x:Name="JobActions">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Add application" Click="AddJob" Style="{StaticResource JobToolbarButton}" Margin="0"/>
+                        <Button x:Name="AddApplicationOptions" Style="{StaticResource JobToolbarArrow}" Click="OpenJobActionMenu"
+                                AutomationProperties.Name="Add application options" ToolTip="Add application options">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Import Ketarin XML…" Click="ImportJobs"/>
+                                    <MenuItem Header="Import PAD file…" Click="ImportPad"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Update all" Click="UpdateWorkspace" Style="{StaticResource JobToolbarButton}" Margin="0"/>
+                        <Button x:Name="UpdateAllOptions" Style="{StaticResource JobToolbarArrow}" Click="OpenJobActionMenu"
+                                AutomationProperties.Name="Update options" ToolTip="Update options">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Update all and install updates…" Click="UpdateAllAndInstall"/>
+                                    <Separator/>
+                                    <MenuItem Header="Update selection" Click="UpdateSelection" InputGestureText="Ctrl+U"/>
+                                    <MenuItem Header="Force download selection" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
+                                    <MenuItem Header="Retry failed jobs" Click="RetryFailedUpdates"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Check all" Click="CheckAll" Style="{StaticResource JobToolbarButton}" Margin="0"/>
+                        <Button Style="{StaticResource JobToolbarArrow}" Click="OpenJobActionMenu" AutomationProperties.Name="Check options" ToolTip="Check options">
+                            <Button.ContextMenu>
+                                <ContextMenu Placement="Bottom">
+                                    <MenuItem Header="Check selection" Click="CheckSelected" InputGestureText="Ctrl+Shift+U"/>
+                                    <MenuItem Header="Retry failed jobs" Click="RetryFailedChecks"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+                    <Button x:Name="InstallChooserButton" Content="Install…" Click="ChooseApplicationsToInstall" Style="{StaticResource JobToolbarButton}"/>
+                </WrapPanel>
+            </DockPanel>
+            <StackPanel Grid.Row="4" Margin="2,2,0,0">
+                <Expander x:Name="DiagnosticsPanel" Header="Job diagnostics" Expanded="ViewPreferenceChanged" Collapsed="ViewPreferenceChanged">
+                    <WrapPanel Margin="0,5,0,4">
+                        <Label Content="Variable" Target="{Binding ElementName=Variables}"/>
+                        <ComboBox x:Name="Variables" MinWidth="115" IsEditable="True" Text="version" VerticalContentAlignment="Center"
+                                  ToolTip="Choose which variable to inspect or compare."/>
+                        <Label Content="Current version" Target="{Binding ElementName=CurrentVersion}"/>
+                        <TextBox x:Name="CurrentVersion" Width="95" ToolTip="Version to compare against. Leave blank to use normal update detection."/>
+                        <Button Content="Suggest version" Click="SuggestVersion" ToolTip="Guess the version from the previously downloaded filename."/>
+                        <Button Content="Remember version" Click="RememberVersion" ToolTip="Save or clear the comparison baseline for this job."/>
+                        <Button Content="Check job" Click="CheckVersion"/>
+                        <Button Content="Inspect variable" Click="InspectVariable" ToolTip="Resolve the variable and show its value in the log."/>
+                    </WrapPanel>
+                </Expander>
+
+            </StackPanel>
+        </Grid>
+        </Grid>
+    </DockPanel>
+</Window>
+
+
+
+
