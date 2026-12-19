@@ -10,7 +10,7 @@ This project is an independent .NET/WPF rewrite, not an official release of Cann
 
 ## Rewrite
 
-Developed and maintained by the Ketarin rewrite contributors. Documentation in this repository is written for the rewrite; the [original wiki](https://github.com/canneverbe/Ketarin/wiki) remains a valuable historical reference.
+Maintained by [Siddanthh](https://github.com/Siddanthh) and the Ketarin rewrite contributors. Development and documentation have been assisted by AI tools, including ChatGPT and Claude. The [original wiki](https://github.com/canneverbe/Ketarin/wiki) remains a valuable historical reference; the [rewrite documentation](docs/index.md) covers the current application. The original project and its contributors are credited separately above.
 
 ## Dependencies
 

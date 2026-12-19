@@ -2,13 +2,16 @@
 
 A Windows application for tracking, downloading and installing software updates. A modern .NET/WPF rewrite of [Ketarin](https://github.com/canneverbe/Ketarin), with support for existing Ketarin jobs and additional download sources.
 
-**Release candidate** — see the [changelog](CHANGELOG.md) for the current version.
+[![Windows build](https://github.com/Siddanthh/Ketarin-Rewrite/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/Siddanthh/Ketarin-Rewrite/actions/workflows/windows.yml)
 
-[Documentation](docs/index.md) · [Credits](CREDITS.md) · [Changelog](CHANGELOG.md) · [Original Ketarin wiki](https://github.com/canneverbe/Ketarin/wiki)
+**Release candidate** — see the [changelog](CHANGELOG.md) for the current version. This is an independent rewrite, not an official upstream release.
+
+[Downloads & releases](https://github.com/Siddanthh/Ketarin-Rewrite/releases) · [Documentation](docs/index.md) · [Changelog](CHANGELOG.md) · [Builds & tests](https://github.com/Siddanthh/Ketarin-Rewrite/actions) · [Credits](CREDITS.md) · [Original Ketarin wiki](https://github.com/canneverbe/Ketarin/wiki)
 
 ## Getting started
 
 - Windows 11 x64; install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+- Download the Windows x64 ZIP from [Releases](https://github.com/Siddanthh/Ketarin-Rewrite/releases) when a reviewed release is available. During development, successful [Windows builds](https://github.com/Siddanthh/Ketarin-Rewrite/actions/workflows/windows.yml) provide a `Ketarin-release` artifact with the binary ZIP, matching source ZIP and SHA-256 manifest.
 - Extract the Windows ZIP to a writable directory and start **Ketarin.Desktop.exe**. The CLI is included as **Ketarin.Cli.exe**.
 - For browser-rendered variables and downloads, install the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 - Add a profile or import an existing Ketarin XML backup or SQLite database. See [migration](docs/migration.md).
@@ -41,7 +44,7 @@ Install the .NET 10 SDK on Windows x64 and Python 3 for tests (optional for norm
     ./scripts/build.ps1
     python scripts/test.py
 
-The build script produces a framework-dependent ZIP in 'artifacts'. The test runner uses synthetic fixtures and isolated settings. See [build and release](docs/build.md) for details and optional tests.
+The build script produces a framework-dependent ZIP in `artifacts`. The test runner uses synthetic fixtures and isolated settings. See [build and release](docs/build.md) for details and optional tests.
 
 ## CLI
 
