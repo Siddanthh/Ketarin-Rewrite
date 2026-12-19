@@ -60,6 +60,11 @@ for name, command, extra in cases:
         print(f"{'PASS' if passed else 'FAIL'} {name}", flush=True)
         if not passed:
             failures.append(name)
+            # Preserve the full artifact and make failures visible in CI without downloading it.
+            print(f"--- {name}: failure log (last 8000 characters) ---", flush=True)
+            details = (log_dir / (name + ".log")).read_text(encoding="utf-8", errors="replace")
+            for line in details[-8000:].splitlines():
+                print("  " + line, flush=True)
 print(f"{len(cases) - len(failures)}/{len(cases)} passed", flush=True)
 if failures:
     print("Failed: " + ", ".join(failures))

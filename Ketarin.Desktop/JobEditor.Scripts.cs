@@ -208,6 +208,7 @@ public partial class JobEditor
             if (diagnostics is null)
                 MessageBox.Show(owner, "The C# command compiled successfully.", "Validate C#");
             else
+            {
                 var dialog = new Window
                 {
                     Owner = owner, Title = "C# compiler diagnostics", Width = 650, Height = 360, ShowInTaskbar = false,
@@ -218,6 +219,7 @@ public partial class JobEditor
                 };
                 DialogLayout.RememberSize(dialog, "CompilerDiagnostics");
                 dialog.ShowDialog();
+            }
         }
         catch (Exception error) when (error is IOException or InvalidDataException
             or System.ComponentModel.Win32Exception or OperationCanceledException or UnauthorizedAccessException)
