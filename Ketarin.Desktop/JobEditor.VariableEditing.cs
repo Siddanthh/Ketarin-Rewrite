@@ -191,6 +191,7 @@ public partial class JobEditor
         var dialog = new Window { Title = "Multiline editor", Owner = Window.GetWindow(original) ?? this,
             Content = panel, Width = 740, Height = 500, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "MultilineEditor");
         apply.Click += (_, _) => dialog.DialogResult = true;
         dialog.Loaded += (_, _) => text.Focus();
         if (dialog.ShowDialog() == true)

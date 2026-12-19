@@ -11,6 +11,83 @@ internal static class DialogLayout
 {
     private static readonly ConditionalWeakTable<Window, object> Fitted = new();
 
+    // Keys describe the editor/dialog type, not a job, profile, title or filesystem path.
+    internal static void RememberSize(Window window, string key)
+    {
+        for (var owner = window.Owner; owner is not null; owner = owner.Owner)
+            if (owner is MainWindow host)
+            {
+                TrackSize(window, key, host.DialogPreferences, host.SaveDialogPreferences);
+                return;
+            }
+    }
+
+    internal static void TrackSize(Window window, string key, DesktopPreferences preferences, Action save)
+    {
+        if (!Resizable(window)) return;
+        if (preferences.RememberWindow && preferences.DialogSizes?.GetValueOrDefault(key) is { } stored &&
+            ValidSize(stored.Width, stored.Height))
+        {
+            window.SizeToContent = SizeToContent.Manual;
+            window.Width = Math.Clamp(stored.Width, window.MinWidth, Math.Max(window.MinWidth, window.MaxWidth));
+            window.Height = Math.Clamp(stored.Height, window.MinHeight, Math.Max(window.MinHeight, window.MaxHeight));
+            if (window.Owner is { } owner)
+            {
+                var handle = new WindowInteropHelper(owner).Handle;
+                var dpi = VisualTreeHelper.GetDpi(owner);
+                var workArea = handle == IntPtr.Zero ? SystemParameters.WorkArea.Size :
+                    new Size(System.Windows.Forms.Screen.FromHandle(handle).WorkingArea.Width / dpi.DpiScaleX,
+                        System.Windows.Forms.Screen.FromHandle(handle).WorkingArea.Height / dpi.DpiScaleY);
+                ConstrainDimensions(window, workArea.Width, workArea.Height);
+            }
+        }
+
+        DialogSize? initial = null, pending = null;
+        var loaded = false;
+        var initiallyAutomatic = false;
+        window.Loaded += (_, _) =>
+        {
+            if (loaded) return;
+            loaded = true;
+            initiallyAutomatic = window.SizeToContent != SizeToContent.Manual;
+            initial = NormalSize(window);
+        };
+        window.Closing += (_, _) =>
+        {
+            pending = null;
+            if (!loaded || !preferences.RememberWindow || !Resizable(window) ||
+                window.SizeToContent != SizeToContent.Manual || NormalSize(window) is not { } current)
+                return;
+            // Opening on a smaller monitor must not erase a larger remembered size.
+            // Maximize/minimize alone also must not overwrite the normal size.
+            if (initiallyAutomatic || initial is { } original &&
+                (Math.Abs(current.Width - original.Width) > 1 || Math.Abs(current.Height - original.Height) > 1))
+                pending = current;
+        };
+        window.Closed += (_, _) =>
+        {
+            if (!preferences.RememberWindow || pending is null) return;
+            preferences.DialogSizes ??= new(StringComparer.Ordinal);
+            preferences.DialogSizes[key] = pending;
+            save();
+        };
+    }
+
+    private static bool Resizable(Window window) =>
+        window.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip;
+
+    private static bool ValidSize(double width, double height) =>
+        double.IsFinite(width) && double.IsFinite(height) && width > 0 && height > 0 &&
+        width <= 32768 && height <= 32768;
+
+    private static DialogSize? NormalSize(Window window)
+    {
+        var width = window.WindowState == WindowState.Normal ? window.ActualWidth : window.RestoreBounds.Width;
+        var height = window.WindowState == WindowState.Normal ? window.ActualHeight : window.RestoreBounds.Height;
+        return ValidSize(width, height) ? new DialogSize(width, height) :
+            ValidSize(window.Width, window.Height) ? new DialogSize(window.Width, window.Height) : null;
+    }
+
     // Owned windows are sized in DIPs; screen working areas and HWND bounds are in physical pixels.
     // Fit only once on open, leaving subsequent user resizing/monitor movement alone.
     internal static void FitOwnedWindow(object sender, RoutedEventArgs e)

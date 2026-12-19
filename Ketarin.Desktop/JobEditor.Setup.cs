@@ -254,6 +254,7 @@ public partial class JobEditor
         panel.Children.Add(new Label { Content = "Optional description" }); panel.Children.Add(name); panel.Children.Add(buttons);
         var dialog = new Window { Owner = this, Title = "Name setup instruction", Content = panel, Width = 400,
             SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "SetupDescription");
         apply.Click += (_, _) => dialog.DialogResult = true;
         if (dialog.ShowDialog() != true) return;
         step.SetElementValue("Description", string.IsNullOrWhiteSpace(name.Text) ? null : name.Text.Trim());
@@ -275,6 +276,7 @@ public partial class JobEditor
         DockPanel.SetDock(close, Dock.Bottom); layout.Children.Add(close); layout.Children.Add(output);
         var dialog = new Window { Owner = this, Title = "Run setup instruction", Content = layout, Width = 600, Height = 350,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        DialogLayout.RememberSize(dialog, "SetupOutput");
         bool finished = false;
         dialog.Closing += (_, args) => { if (!finished) { args.Cancel = true; cancellation.Cancel(); close.IsEnabled = false; } };
         close.Click += (_, _) => dialog.Close();
@@ -465,6 +467,7 @@ public partial class JobEditor
             MaxHeight = DialogLayout.AvailableHeight(this),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        DialogLayout.RememberSize(dialog, "Setup:" + type);
         apply.Click += (_, _) =>
         {
             if (type == "CloseProcess")

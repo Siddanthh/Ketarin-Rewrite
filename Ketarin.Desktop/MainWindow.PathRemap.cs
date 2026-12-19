@@ -53,6 +53,7 @@ public partial class MainWindow
         var dialog = new Window { Title = "Remap download paths", Owner = UiOwner, Content = content,
             Width = 600, Height = 420, MinWidth = 440, MinHeight = 260,
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "RemapDownloadPaths");
         void FocusMapping(PathMappingDraft entry)
         {
             grid.SelectedItem = entry;
@@ -127,6 +128,7 @@ public partial class MainWindow
         var review = new Window { Owner = owner, Title = "Review download path changes", Content = content,
             Width = 740, Height = 320, MinWidth = 420, MinHeight = 210, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(review, "ReviewDownloadPaths");
         apply.Click += (_, _) => review.DialogResult = true;
         return review.ShowDialog() == true;
     }

@@ -141,6 +141,7 @@ public partial class MainWindow
             Owner = owner, Title = "Custom columns", Content = panel, Width = 600, Height = 420,
             MinWidth = 440, MinHeight = 260, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(dialog, "CustomColumns");
         add.Click += (_, _) =>
         {
             var entry = new ColumnDraft(new XElement("Column", "{version}"));

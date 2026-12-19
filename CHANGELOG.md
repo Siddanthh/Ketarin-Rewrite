@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.34
+
+- Remember the normal size of individual resizable editors and dialogs by type, including job, settings, dependency, script and setup editors. Respect the existing remember-window preference and fit restored sizes to the current monitor.
+
 ## 1.0.0-rc.33
 
 - Use the shared script-editor menu and autocomplete in global and profile command settings, with language-aware snippets, validation/run shortcuts and remembered word wrap per command event and settings scope.

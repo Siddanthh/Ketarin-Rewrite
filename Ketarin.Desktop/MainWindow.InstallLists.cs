@@ -71,6 +71,7 @@ public partial class MainWindow
             Title = "Choose applications to install", Owner = UiOwner, ShowInTaskbar = false,
             Width = 700, Height = 490, MinWidth = 540, MinHeight = 350, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        DialogLayout.RememberSize(dialog, "ChooseInstallApplications");
         XElement[] Selection() => checks.Children.OfType<CheckBox>().Where(box => box.IsChecked == true)
             .Select(box => (XElement)box.Tag).ToArray();
         void Refresh(XElement? definition)
@@ -361,6 +362,7 @@ public partial class MainWindow
             Owner = owner, Title = $"Install list - {name}", Width = 530, Height = 500, MinWidth = 400,
             Content = layout, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(dialog, "InstallListDetails");
         all.Click += (_, _) => { foreach (var (_, box) in items) box.IsChecked = true; };
         none.Click += (_, _) => { foreach (var (_, box) in items) box.IsChecked = false; };
         save.Click += (_, _) => TryAction(() =>

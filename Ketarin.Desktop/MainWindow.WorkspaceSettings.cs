@@ -41,6 +41,7 @@ public partial class MainWindow
         var dialog = new Window { Owner = UiOwner, Title = "Profile variables", Width = 1000, Height = 680,
             MinWidth = 480, MinHeight = 390, Content = panel, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "ProfileVariables");
         if (preferences.MaximizeVariableEditor) dialog.WindowState = WindowState.Maximized;
         panel.Children.Add(editor.MountVariables(dialog));
         apply.Click += (_, _) => TryAction(() =>

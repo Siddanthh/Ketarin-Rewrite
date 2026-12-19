@@ -689,6 +689,7 @@ public partial class JobEditor
                     var webView = new Microsoft.Web.WebView2.Wpf.WebView2();
                     var modernWindow = new Window { Title = "WebView2 preview", Owner = VariableWindow, Content = webView,
                         Width = 900, Height = 620, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+                    DialogLayout.RememberSize(modernWindow, "WebView2Preview");
                     modernWindow.Closed += (_, _) => { webView.Dispose(); browserWindow = null; browserItem.IsChecked = false; };
                     browserWindow = modernWindow;
                     modernWindow.Show();
@@ -704,6 +705,7 @@ public partial class JobEditor
                 var browser = new WebBrowser();
                 var window = new Window { Title = "Browser preview", Owner = VariableWindow, Content = browser,
                     Width = 900, Height = 620, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+                DialogLayout.RememberSize(window, "BrowserPreview");
                 browser.Navigating += (_, args) =>
                 {
                     if (args.Uri is { } uri && (!uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https")))
@@ -772,6 +774,7 @@ public partial class JobEditor
             Title = "POST data", Owner = VariableWindow, Width = 475, Height = 320, Content = layout,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(dialog, "PostData");
         save.Click += (_, _) =>
         {
             if (!grid.CommitEdit(DataGridEditingUnit.Cell, true) || !grid.CommitEdit(DataGridEditingUnit.Row, true))

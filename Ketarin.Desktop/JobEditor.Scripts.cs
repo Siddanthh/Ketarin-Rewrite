@@ -93,6 +93,7 @@ public partial class JobEditor
             Owner = owner, Title = "Save as snippet", Width = 380, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = body, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(dialog, "SaveSnippet");
         dialog.Loaded += (_, _) => name.Focus();
         name.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
         save.Click += (_, _) =>
@@ -148,6 +149,7 @@ public partial class JobEditor
             Owner = owner, Title = "Command output", Content = layout, Width = 640, Height = 380,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(window, "CommandOutput");
         close.Click += (_, _) => window.Close();
         void Log(string line)
         {
@@ -206,14 +208,16 @@ public partial class JobEditor
             if (diagnostics is null)
                 MessageBox.Show(owner, "The C# command compiled successfully.", "Validate C#");
             else
-                new Window
+                var dialog = new Window
                 {
                     Owner = owner, Title = "C# compiler diagnostics", Width = 650, Height = 360, ShowInTaskbar = false,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
                     Content = new TextBox { Text = diagnostics, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
                         VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top,
                         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(12) },
-                }.ShowDialog();
+                };
+                DialogLayout.RememberSize(dialog, "CompilerDiagnostics");
+                dialog.ShowDialog();
         }
         catch (Exception error) when (error is IOException or InvalidDataException
             or System.ComponentModel.Win32Exception or OperationCanceledException or UnauthorizedAccessException)
@@ -254,6 +258,7 @@ public partial class JobEditor
             Title = "Insert snippet", Owner = this, Content = panel, Width = 420,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, SizeToContent = SizeToContent.Height,
         };
+        DialogLayout.RememberSize(dialog, "InsertSnippet");
         button.Click += (_, _) => dialog.DialogResult = true;
         if (dialog.ShowDialog() == true && options.SelectedIndex >= 0)
             script.SelectedText = entries[options.SelectedIndex].Value;

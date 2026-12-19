@@ -39,6 +39,7 @@ public partial class JobEditor
         var dialog = new Window { Owner = this, Title = "Create shortcut", Content = DialogLayout.ScrollableForm(panel, buttons), Width = 630,
             MaxHeight = DialogLayout.AvailableHeight(this),
             SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "SetupShortcut");
         apply.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(name.Text) || string.IsNullOrWhiteSpace(target.Text) || !choices.Any(choice => choice.Box.IsChecked == true))

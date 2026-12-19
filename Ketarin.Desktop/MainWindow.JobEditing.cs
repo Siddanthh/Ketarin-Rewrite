@@ -27,6 +27,7 @@ public partial class MainWindow
             DeleteSnippet = (name, language) => workspace?.Document == backup && DeleteCommandSnippet(name, language),
         };
         editor.ConfigureViewPreferences(preferences, () => SavePreferences());
+        DialogLayout.RememberSize(editor, "JobEditor");
         return editor;
     }
 

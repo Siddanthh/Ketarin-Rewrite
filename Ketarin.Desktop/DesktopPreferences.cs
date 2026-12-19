@@ -23,6 +23,7 @@ internal sealed class DesktopPreferences
     public bool RememberWindow { get; set; } = true;
     public bool? MinimizeToTray { get; set; }
     public WindowPlacement? Placement { get; set; }
+    public Dictionary<string, DialogSize> DialogSizes { get; set; } = new(StringComparer.Ordinal);
     public bool OpenWebsiteOnDoubleClick { get; set; }
     public bool ShowStatusBar { get; set; } = true;
     public bool ShowAdvancedJobXml { get; set; }
@@ -80,6 +81,7 @@ internal sealed class DesktopPreferences
 }
 
 internal sealed record ProfileRun(DateTimeOffset Time, int Failures);
+internal sealed record DialogSize(double Width, double Height);
 internal sealed record WindowPlacement(int Left, int Top, int Right, int Bottom, bool Maximized);
 internal sealed record ColumnPlacement(int Index, double Width, string Unit);
 internal sealed record ProxyPreferences(string Address, string UserName, string ProtectedPassword);

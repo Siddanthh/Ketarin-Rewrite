@@ -85,6 +85,7 @@ public partial class MainWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             MinWidth = 360, MinHeight = 220, Background = Background, Foreground = Foreground,
         };
+        DialogLayout.RememberSize(dialog, "OperationErrors");
         close.Click += (_, _) => dialog.Close();
         dialog.InputBindings.Add(new KeyBinding(ApplicationCommands.Close, Key.Escape, ModifierKeys.None));
         dialog.CommandBindings.Add(new CommandBinding(ApplicationCommands.Close, (_, _) => dialog.Close()));

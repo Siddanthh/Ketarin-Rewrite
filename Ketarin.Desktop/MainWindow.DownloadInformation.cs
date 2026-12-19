@@ -61,6 +61,7 @@ public partial class MainWindow
         panel.Children.Add(content);
         var dialog = new Window { Title = "Download information", Owner = UiOwner, Content = panel, Width = 620, Height = 380,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        DialogLayout.RememberSize(dialog, "DownloadInformation");
         close.Click += (_, _) => dialog.Close();
         var cancellation = new CancellationTokenSource();
         bool resolving = false;

@@ -241,6 +241,7 @@ public partial class MainWindow
             Title = editable ? "Save install list" : deleting ? "Delete install list" : "Open install list", Owner = owner ?? UiOwner, Content = panel,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 430, SizeToContent = SizeToContent.Height,
         };
+        DialogLayout.RememberSize(dialog, editable ? "SaveInstallList" : deleting ? "DeleteInstallList" : "OpenInstallList");
         ok.Click += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(list.Text))

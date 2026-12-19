@@ -41,6 +41,7 @@ public partial class JobEditor
         var dialog = new Window { Owner = this, Title = "Registry", Content = DialogLayout.ScrollableForm(panel, actions), Width = 620,
             MaxHeight = DialogLayout.AvailableHeight(this),
             SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "SetupRegistry");
         void Refresh()
         {
             var selected = (string?)action.SelectedItem;

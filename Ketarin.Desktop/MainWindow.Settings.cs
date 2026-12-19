@@ -284,6 +284,7 @@ public partial class MainWindow
             Title = "Ketarin settings", Width = 650, Height = 560, MinWidth = 480, MinHeight = 420,
             Owner = UiOwner, Content = layout, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(dialog, global ? "GlobalSettings" : "ProfileSettings");
         if (plugins is not null)
         {
             var mega = new StackPanel();

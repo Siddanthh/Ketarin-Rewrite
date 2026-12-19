@@ -105,6 +105,7 @@ public partial class MainWindow
             Owner = owner, Content = panel, Title = "Script snippets", Width = 600, Height = 440,
             MinWidth = 390, MinHeight = 300, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        DialogLayout.RememberSize(dialog, "ScriptSnippets");
         XElement[] entries = [];
         XElement? Selected() => list.SelectedIndex > 0 ? entries[list.SelectedIndex - 1] : null;
         void Refresh(XElement? entry)

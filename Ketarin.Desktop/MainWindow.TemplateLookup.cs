@@ -55,6 +55,7 @@ public partial class MainWindow
             MaxHeight = Math.Max(200, SystemParameters.WorkArea.Height - 48), SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
+        DialogLayout.RememberSize(dialog, "TemplateValues");
         dialog.Loaded += (_, _) => inputs.Values.First().Focus();
         apply.Click += (_, _) => dialog.DialogResult = true;
         return dialog.ShowDialog() == true

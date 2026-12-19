@@ -65,6 +65,7 @@ public partial class MainWindow
         actions.Children.Add(apply); actions.Children.Add(new Button { Content = "Cancel", IsCancel = true });
         var dialog = new Window { Owner = UiOwner, Title = $"Edit {selection.Length} selected jobs", Content = DialogLayout.ScrollableForm(fields, actions),
             Width = 590, SizeToContent = SizeToContent.Height, MaxHeight = DialogLayout.AvailableHeight(UiOwner), ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "BulkEdit");
         apply.Click += (_, _) =>
         {
             var selected = changes.Where(change => change.Apply.IsChecked == true).ToArray();

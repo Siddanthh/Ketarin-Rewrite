@@ -175,6 +175,7 @@ public partial class JobEditor
         Refresh();
         var dialog = new Window { Owner = this, Title = "Install dependencies", Width = 880, Height = 480,
             MinWidth = 520, MinHeight = 350, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
+        DialogLayout.RememberSize(dialog, "InstallDependencies");
         apply.Click += (_, _) =>
         {
             if (!int.TryParse(order.Text, out var priority)) { MessageBox.Show(dialog, "Enter a valid installation order."); return; }

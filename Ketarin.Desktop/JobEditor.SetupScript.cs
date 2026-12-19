@@ -42,6 +42,7 @@ public partial class JobEditor
             Width = 760, Height = 480, MinWidth = 420, MinHeight = 300, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
+        DialogLayout.RememberSize(dialog, "CustomSetupScript");
 
         string Language() => ScriptLanguage.Code(shell);
         bool validating = false;

@@ -395,7 +395,10 @@ public partial class MainWindow
             host.RememberWindow.IsChecked = RememberWindow.IsChecked;
         }
         if (!preferences.RememberWindow)
+        {
             preferences.Placement = null;
+            preferences.DialogSizes?.Clear();
+        }
         preferences.OpenWebsiteOnDoubleClick = OpenWebsiteOnDoubleClick.IsChecked;
         preferences.ShowStatusBar = ShowStatusBar.IsChecked;
         try { preferences.Save(); }
@@ -404,6 +407,9 @@ public partial class MainWindow
             WriteLog($"Could not save desktop preferences: {error.Message}");
         }
     }
+
+    internal DesktopPreferences DialogPreferences => preferences;
+    internal void SaveDialogPreferences() => SavePreferences();
 
     private static string ColumnKey(DataGridColumn column) =>
         column is DataGridBoundColumn bound && bound.Binding is System.Windows.Data.Binding binding

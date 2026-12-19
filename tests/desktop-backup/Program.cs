@@ -47,6 +47,11 @@ internal static class Program
                 VerifyDependencyConfirmation();
                 return 0;
             }
+            if (Environment.GetEnvironmentVariable("KETARIN_TEST_DIALOG_SIZES") == "1")
+            {
+                DialogSizeTests.Run();
+                return 0;
+            }
             if (Environment.GetEnvironmentVariable("KETARIN_TEST_SETUP_EDITOR") == "1")
             {
                 VerifySetupEditor(app);

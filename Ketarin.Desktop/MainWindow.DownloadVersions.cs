@@ -147,6 +147,7 @@ public partial class MainWindow
         var dialog = new Window { Owner = UiOwner, Title = $"Downloaded versions — {row.Name}", Content = content,
             Width = 735, Height = 330, MinWidth = 450, MinHeight = 250, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        DialogLayout.RememberSize(dialog, "DownloadedVersions");
         void UpdateButtons()
         {
             var selected = list.SelectedItem as DownloadVersions.VersionFile;

@@ -67,6 +67,7 @@ public partial class MainWindow
             panel.Children.Add(previews);
             var dialog = new Window { Owner = UiOwner, Title = "Convert jobs", Content = panel, Width = 1050, Height = 720, MinWidth = 640, MinHeight = 390,
                 ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            DialogLayout.RememberSize(dialog, "ConvertJobs");
             void Scan()
             {
                 var source = scope.SelectedIndex == 1 ? selection : all;
