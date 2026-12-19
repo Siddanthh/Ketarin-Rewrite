@@ -21,9 +21,14 @@ internal static class InlineCSharp
                 new XElement("GenerateRuntimeConfigurationFiles", "false"),
                 new XElement("UseAppHost", "false"),
                 new XElement("Nullable", "enable")),
-            new XElement("ItemGroup", new XElement("Reference", new XAttribute("Include", "Ketarin.Core"),
-                new XElement("HintPath", typeof(InlineCSharp).Assembly.Location))));
+            new XElement("ItemGroup",
+                // The #line mapping below must refer to a real file for deterministic/debug-source embedding.
+                // It is only the user-script body, not a standalone C# compilation unit.
+                new XElement("Compile", new XAttribute("Remove", "Ketarin-script.cs")),
+                new XElement("Reference", new XAttribute("Include", "Ketarin.Core"),
+                    new XElement("HintPath", typeof(InlineCSharp).Assembly.Location))));
         await File.WriteAllTextAsync(project, projectXml.ToString(), token);
+        await File.WriteAllTextAsync(Path.Combine(directory, "Ketarin-script.cs"), code, token);
 
         var source = $$"""
             using System;

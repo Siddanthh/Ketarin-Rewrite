@@ -123,6 +123,20 @@ app.UserNotes = "unsaved";
 
     assert "matches the expected checksum" in invoke("check", backup, "Script job")
     setup = ("setup", backup, "Script job", package, "--execute")
+
+    # Compiler diagnostics must refer to the user's script and its own line numbers,
+    # even when CI enables deterministic builds and embedded source files.
+    valid_code = code.text
+    code.text = "// first line\nKetarinMissingFixtureSymbol();"
+    ET.ElementTree(root).write(backup)
+    invalid_before = backup.read_bytes()
+    diagnostic = invoke(*setup, expected_exit=1)
+    assert "Ketarin-script.cs(2," in diagnostic and "CS0103" in diagnostic, diagnostic
+    assert "CS1504" not in diagnostic
+    assert backup.read_bytes() == invalid_before
+    code.text = valid_code
+    ET.ElementTree(root).write(backup)
+
     invoke(*setup)
     saved = ET.parse(backup)
     assert saved.findtext(".//UserNotes") == "saved"

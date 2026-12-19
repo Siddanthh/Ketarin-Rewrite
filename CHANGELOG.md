@@ -2,6 +2,7 @@
 
 ## 1.0.0-rc.34
 
+- Fix inline C# script compilation when the SDK embeds mapped source files (including GitHub Actions), preserving diagnostic line numbers in the user's script.
 - Remember the normal size of individual resizable editors and dialogs by type, including job, settings, dependency, script and setup editors. Respect the existing remember-window preference and fit restored sizes to the current monitor.
 
 ## 1.0.0-rc.33
