@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.36
+
+- Report the WebView2 download interruption reason and preserve the original failure or cancellation when its native download object has already been disposed. Check the initial download state as well as subsequent changes.
+- Improve the optional real-runtime WebView2 test with an isolated, valid ZIP download and keep its test dispatcher alive between browser windows.
+
 ## 1.0.0-rc.35
 
 - Prioritize pending jobs as Check for update, Update or Force download during a running batch. Replan changed destinations with the normal conflict and ownership protections, without interrupting active jobs or adding new jobs to the batch.

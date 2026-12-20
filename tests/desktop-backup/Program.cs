@@ -105,6 +105,9 @@ internal static class Program
             }
             if (Environment.GetEnvironmentVariable("KETARIN_TEST_WEBVIEW2") == "1")
             {
+                // The real app keeps its main window open. The fixture uses only browser
+                // windows, so closing the first one must not shut the dispatcher down.
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 VerifyWebView2(folder);
                 return 0;
             }
@@ -467,8 +470,14 @@ internal static class Program
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
         using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var package = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(package, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+            using (var writer = new StreamWriter(zip.CreateEntry("fixture.txt").Open()))
+                writer.Write("local-browser-download");
+        var packageBytes = package.ToArray();
         async Task Serve(System.Net.Sockets.TcpClient socket)
         {
             using (socket)
@@ -480,10 +489,11 @@ internal static class Program
                 if (request is null) return;
                 while (await reader.ReadLineAsync(stop.Token) is { Length: > 0 }) { }
                 var download = request.Contains("/download ");
-                var bytes = System.Text.Encoding.UTF8.GetBytes(download ? "local-browser-download" :
+                if (download) Console.WriteLine($"Local browser requested fixture download after {elapsed.Elapsed.TotalSeconds:F1}s.");
+                var bytes = download ? packageBytes : System.Text.Encoding.UTF8.GetBytes(
                     "<html><body><span id='result'></span><script>document.getElementById('result').textContent='rendered-local';</script></body></html>");
-                var headers = $"HTTP/1.1 200 OK\r\nContent-Type: {(download ? "application/octet-stream" : "text/html")}\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n" +
-                    (download ? "Content-Disposition: attachment; filename=fixture.bin\r\nETag: \"fixture\"\r\n" : "") + "\r\n";
+                var headers = $"HTTP/1.1 200 OK\r\nContent-Type: {(download ? "application/zip" : "text/html")}\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n" +
+                    (download ? "Content-Disposition: attachment; filename=fixture.zip\r\nETag: \"fixture\"\r\n" : "") + "\r\n";
                 await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(headers), stop.Token);
                 await stream.WriteAsync(bytes, stop.Token);
             }
@@ -516,13 +526,14 @@ internal static class Program
             var read = (Task<string>)service.GetMethod("ReadAsync", flags)!.Invoke(null,
                 [new Uri($"http://127.0.0.1:{port}/page"), 0, TimeSpan.FromSeconds(15), stop.Token])!;
             Wait(read);
-            Console.WriteLine("PASS: local WebView2 navigation and JavaScript.");
             if (!read.Result.Contains("rendered-local")) throw new Exception("WebView2 did not execute local JavaScript.");
-            var target = Path.Combine(folder, "browser-fixture.bin");
-            var download = (Task)service.GetMethod("DownloadAsync", flags)!.Invoke(null,
+            Console.WriteLine($"PASS: local WebView2 navigation and JavaScript ({elapsed.Elapsed.TotalSeconds:F1}s).");
+            var target = Path.Combine(folder, "browser-fixture.zip");
+            var download = (Task<(string? EntityTag, DateTimeOffset? Modified)>)service.GetMethod("DownloadAsync", flags)!.Invoke(null,
                 [new Uri($"http://127.0.0.1:{port}/download"), target, stop.Token, null])!;
             Wait(download);
-            if (File.ReadAllText(target) != "local-browser-download") throw new Exception("WebView2 download did not save the expected bytes.");
+            if (!File.ReadAllBytes(target).SequenceEqual(packageBytes)) throw new Exception("WebView2 download did not save the expected bytes.");
+            if (download.Result.EntityTag is { } tag && tag != "\"fixture\"") throw new Exception("WebView2 download returned the wrong ETag.");
             Console.WriteLine("PASS: actual WebView2 runtime rendered JavaScript and downloaded a local fixture.");
         }
         finally

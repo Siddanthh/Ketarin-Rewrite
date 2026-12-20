@@ -56,7 +56,8 @@ internal static class BrowserPageService
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         CoreWebView2DownloadOperation? operation = null;
         var headers = new Dictionary<string, (string? Tag, DateTimeOffset? Date)>(StringComparer.Ordinal);
-        window.Closed += (_, _) => done.TrySetCanceled();
+        var closed = false;
+        window.Closed += (_, _) => { closed = true; done.TrySetCanceled(); };
         try
         {
             token.ThrowIfCancellationRequested();
@@ -87,11 +88,14 @@ internal static class BrowserPageService
                     operation.TotalBytesToReceive is > 0 and <= long.MaxValue ? (long?)operation.TotalBytesToReceive : null) { Restarted = restarted });
                 operation.BytesReceivedChanged += (_, _) => ReportBytes();
                 ReportBytes(restarted: true);
-                operation.StateChanged += (_, _) =>
+                void ReportState()
                 {
                     if (operation.State == CoreWebView2DownloadState.Completed) done.TrySetResult(true);
-                    if (operation.State == CoreWebView2DownloadState.Interrupted) done.TrySetException(new IOException("Browser download interrupted."));
-                };
+                    if (operation.State == CoreWebView2DownloadState.Interrupted)
+                        done.TrySetException(new IOException($"Browser download interrupted ({operation.InterruptReason})."));
+                }
+                operation.StateChanged += (_, _) => ReportState();
+                ReportState();
             };
             view.CoreWebView2.NavigationCompleted += (_, e) =>
             {
@@ -104,8 +108,14 @@ internal static class BrowserPageService
         }
         finally
         {
-            if (operation?.State == CoreWebView2DownloadState.InProgress) operation.Cancel();
-            window.Close();
+            // Cancellation can race with the runtime disposing its native download object.
+            // Cleanup must not replace the real transfer error or cancellation result.
+            try
+            {
+                if (!closed && operation?.State == CoreWebView2DownloadState.InProgress) operation.Cancel();
+            }
+            catch (InvalidOperationException) { }
+            finally { if (!closed) window.Close(); }
         }
     }
 
