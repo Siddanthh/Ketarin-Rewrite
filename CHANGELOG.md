@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.35
+
+- Prioritize pending jobs as Check for update, Update or Force download during a running batch. Replan changed destinations with the normal conflict and ownership protections, without interrupting active jobs or adding new jobs to the batch.
+
 ## 1.0.0-rc.34
 
 - Fix inline C# script compilation when the SDK embeds mapped source files (including GitHub Actions), preserving diagnostic line numbers in the user's script.

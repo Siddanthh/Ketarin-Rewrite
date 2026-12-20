@@ -13,12 +13,14 @@ public partial class MainWindow
         private readonly Dictionary<XElement, CancellationTokenSource> sources;
         private readonly HashSet<XElement> completed = new();
         internal JobBatchPriority Priority { get; }
+        internal bool CanSwitchOperations { get; }
 
-        public IndividualJobRun(MainWindow owner, IEnumerable<XElement> jobs, CancellationToken parent)
+        public IndividualJobRun(MainWindow owner, IEnumerable<XElement> jobs, CancellationToken parent, bool canSwitchOperations = false)
         {
             this.owner = owner;
             sources = jobs.Distinct().ToDictionary(job => job, _ => CancellationTokenSource.CreateLinkedTokenSource(parent));
             Priority = new JobBatchPriority(sources.Keys);
+            CanSwitchOperations = canSwitchOperations;
             owner.individualJobRun = this;
         }
 
@@ -28,7 +30,8 @@ public partial class MainWindow
             !completed.Contains(job) && !source.IsCancellationRequested;
 
         public bool CanPrioritize(XElement job) => CanCancel(job) && Priority.CanPrioritize(job);
-        public XElement[] Promote(IEnumerable<XElement> jobs) => Priority.Promote(jobs.Where(CanPrioritize));
+        public XElement[] Promote(IEnumerable<XElement> jobs, JobBatchMode? mode = null) =>
+            mode is not null && !CanSwitchOperations ? [] : Priority.Promote(jobs.Where(CanPrioritize), mode);
         public void Complete(XElement job) => owner.Dispatcher.Invoke(() => completed.Add(job));
 
         public void Cancel(XElement job)
@@ -51,6 +54,18 @@ public partial class MainWindow
         if (prioritized.Length == 0) return;
         foreach (var job in prioritized)
             WriteLog($"{(string?)job.Element("Name") ?? "Job"}: Prioritized in the pending queue.");
+    }
+
+    private void PrioritizeSelectedAs(object sender, RoutedEventArgs e)
+    {
+        if (displayedSession is { } session) { session.PrioritizeSelectedAs(sender, e); return; }
+        if (individualJobRun is not { CanSwitchOperations: true } run ||
+            sender is not System.Windows.Controls.MenuItem { Tag: string value } ||
+            !Enum.TryParse<JobBatchMode>(value, out var mode))
+            return;
+        var action = mode == JobBatchMode.ForceDownload ? "force download" : mode.ToString().ToLowerInvariant();
+        foreach (var job in run.Promote(SelectedJobsInSortOrder().Select(row => row.Xml), mode))
+            WriteLog($"{(string?)job.Element("Name") ?? "Job"}: Prioritized for {action} in the pending queue.");
     }
 
     private void CancelSelectedJobs(object sender, RoutedEventArgs e)

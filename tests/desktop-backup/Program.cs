@@ -726,6 +726,7 @@ internal static class Program
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var starts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var blockHead = false;
         async Task Serve(System.Net.Sockets.TcpClient connection)
         {
             using (connection)
@@ -739,13 +740,11 @@ internal static class Program
                 var head = line.StartsWith("HEAD ");
                 var name = line.Split(' ')[1].TrimStart('/');
                 if (!head)
-                {
                     starts.Enqueue(name);
-                    if (name == "A.bin")
-                    {
-                        entered.TrySetResult();
-                        await release.Task.WaitAsync(timeout.Token);
-                    }
+                if (name == "A.bin" && (blockHead ? head : !head))
+                {
+                    entered.TrySetResult();
+                    await release.Task.WaitAsync(timeout.Token);
                 }
                 await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 7\r\nConnection: close\r\n\r\n"u8.ToArray(), timeout.Token);
                 if (!head) await stream.WriteAsync("package"u8.ToArray(), timeout.Token);
@@ -814,6 +813,27 @@ internal static class Program
                 throw new Exception("A queued job did not complete.");
             Select("D");
             if (prioritize.IsEnabled) throw new Exception("Completed batch left the priority menu enabled.");
+
+            // Use the exact same menu while Check All is in progress. Only D
+            // should transfer; A and the other jobs remain check-only.
+            starts.Clear();
+            blockHead = true;
+            entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            run = (Task)Invoke("CheckJobsAsync", ordered, "No jobs", false)!;
+            Wait(entered.Task);
+            var switchMode = Field<MenuItem>("PrioritizeAsAction");
+            Select("A");
+            if (switchMode.IsEnabled) throw new Exception("An active check was eligible to change operation.");
+            Select("D");
+            if (!switchMode.IsEnabled) throw new Exception("Pending check could not be prioritized as a download.");
+            Field<MenuItem>("PrioritizeForceAction").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            release.TrySetResult();
+            Wait(run);
+            if (!starts.SequenceEqual(new[] { "D.bin" }))
+                throw new Exception("A check batch did not download exactly the force-prioritized job: " + string.Join(", ", starts));
+            Select("D");
+            if (switchMode.IsEnabled) throw new Exception("Completed batch left cross-operation priority enabled.");
             Console.WriteLine("PASS: right-click priority dispatched the selected pending job next, preserved the active transfer and completed the entire batch.");
         }
         finally

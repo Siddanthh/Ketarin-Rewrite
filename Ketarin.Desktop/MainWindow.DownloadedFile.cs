@@ -13,6 +13,7 @@ public partial class MainWindow
     {
         var row = Selected;
         PrioritizeSelectedJobsAction.IsEnabled = individualJobRun is { } priorityRun && SelectedJobsInSortOrder().Any(item => priorityRun.CanPrioritize(item.Xml));
+        PrioritizeAsAction.IsEnabled = PrioritizeSelectedJobsAction.IsEnabled && individualJobRun is { CanSwitchOperations: true };
         CancelSelectedJobsAction.IsEnabled = individualJobRun is { } run && SelectedJobsInSortOrder().Any(item => run.CanCancel(item.Xml));
         var hasFile = row is not null && File.Exists(BackupFile.PreviousPath(row.Xml));
         OpenDownloadedFileAction.IsEnabled = hasFile && row?.IsDownloading == false;

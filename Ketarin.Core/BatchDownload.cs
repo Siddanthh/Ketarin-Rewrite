@@ -20,11 +20,15 @@ internal static class BatchDownload
         bool rememberFolderDownloads = false, bool updateCheckOnlyJobs = false,
         Func<XElement, BatchJobOutcome, Task>? afterJob = null, bool includeDisabled = false, XDocument? workspace = null,
         Action<XElement, bool>? reportPreparing = null, Action<XElement, TransferStatus>? statusProgress = null, Action<XElement, long?>? reportSize = null, Func<XElement, CancellationToken>? jobCancellation = null,
-        JobBatchPriority? priority = null)
+        JobBatchPriority? priority = null, bool initialCheck = false,
+        Func<XElement, CancellationToken, Task<(int? Comparison, string Message)>>? checkMode = null)
     {
         var selected = jobs.Distinct().ToArray();
         // Do not reorder a dependency-ordered update-and-install batch.
         if (afterJob is not null) priority = null;
+        JobBatchMode Mode(XElement job) => (directory is null ? priority?.ModeFor(job) : null)
+            ?? (initialCheck ? JobBatchMode.Check : force ? JobBatchMode.ForceDownload : JobBatchMode.Update);
+        var usedDownloadMode = !initialCheck;
         IEnumerable<XElement> PendingOrder(IEnumerable<XElement> queue, bool dispatch = true) =>
             priority?.Order(queue, job => job, dispatch) ?? queue;
         CancellationToken JobToken(XElement job) => jobCancellation?.Invoke(job) ?? token;
@@ -53,11 +57,11 @@ internal static class BatchDownload
 
         async Task ReportFailureAsync(XElement job, string message, string? output = null, Uri? url = null, Exception? failure = null)
         {
-            if (!token.IsCancellationRequested && directory is null) JobHealth.Failure(job, failure);
+            if (!token.IsCancellationRequested && directory is null && Mode(job) != JobBatchMode.Check) JobHealth.Failure(job, failure);
             report(job, $"Failed: {message}", null);
             try
             {
-                if (!token.IsCancellationRequested && hooks
+                if (!token.IsCancellationRequested && hooks && Mode(job) != JobBatchMode.Check
                     && ScriptHook.ReadGlobal(job, "ExecuteFailureCommand", "Update failure") is { } hook
                     && await hook.RunAsync(job, output, url, token, log, workingDirectory: workingDirectory,
                         errorMessage: message) == 1)
@@ -99,9 +103,10 @@ internal static class BatchDownload
         var deferredRetries = new HashSet<XElement>();
         int completed = 0, failed = 0, skipped = 0, checkedOnly = 0;
         bool EnabledForBatch(XElement job) => includeDisabled || BackupFile.IsEnabled(job);
-        bool CheckOnly(XElement job) => !FileUpdateCheck.HasDownloadUrl(job)
-            || !force && !updateCheckOnlyJobs && DownloadOptions.ReadFlag(job, "CheckForUpdatesOnly", fallback: false);
+        bool CheckOnly(XElement job, JobBatchMode mode) => mode == JobBatchMode.Check || !FileUpdateCheck.HasDownloadUrl(job)
+            || mode != JobBatchMode.ForceDownload && !updateCheckOnlyJobs && DownloadOptions.ReadFlag(job, "CheckForUpdatesOnly", fallback: false);
         var revisions = new ConcurrentDictionary<XElement, JobEdit?>();
+        var plannedModes = new ConcurrentDictionary<XElement, JobBatchMode>();
         async Task PlanJobAsync(XElement job)
         {
             token.ThrowIfCancellationRequested();
@@ -110,7 +115,9 @@ internal static class BatchDownload
             planningErrors.TryRemove(job, out _);
             job.RemoveAnnotations<DownloadVersions.PlanningValues>();
             revisions[job] = job.Annotation<JobEdit>();
-            if (jobToken.IsCancellationRequested || !EnabledForBatch(job) || CheckOnly(job))
+            var mode = Mode(job);
+            plannedModes[job] = mode;
+            if (jobToken.IsCancellationRequested || !EnabledForBatch(job) || CheckOnly(job, mode))
                 return;
 
             reportPreparing?.Invoke(job, true);
@@ -181,7 +188,7 @@ internal static class BatchDownload
             try
             {
                 var saved = await DirectDownload.RunAsync(plan.Job, plan.Output, hooks, jobToken, log,
-                    resolvedUrl: plan.Url, requireOwnership: true, force: force, protectedPaths: protectedPaths,
+                    resolvedUrl: plan.Url, requireOwnership: true, force: Mode(plan.Job) == JobBatchMode.ForceDownload, protectedPaths: protectedPaths,
                     transferProgress: transferProgress is null ? null : percent => transferProgress(plan.Job, percent),
                     cookies: plan.Cookies, rememberCommittedFile: directory is null || rememberFolderDownloads,
                     plannedMetadata: plan.Metadata, skippedProbe: plan.SkippedProbe, mirrorIndex: plan.MirrorIndex,
@@ -201,10 +208,13 @@ internal static class BatchDownload
             try
             {
                 reportPreparing?.Invoke(job, true);
-                var (comparison, message) = await PrepareAsync(job, () => FileUpdateCheck.CheckAsync(job, jobToken, log, value => url = value, size => reportSize?.Invoke(job, size)));
+                var (comparison, message) = Mode(job) == JobBatchMode.Check && checkMode is not null
+                    ? await checkMode(job, jobToken)
+                    : await PrepareAsync(job, () => FileUpdateCheck.CheckAsync(job, jobToken, log, value => url = value, size => reportSize?.Invoke(job, size)));
                 return new(job, url, null, null, message, null, CheckKnown: comparison is not null);
             }
-            catch (Exception error) when (IsExpected(error))
+            catch (Exception error) when (IsExpected(error) || Mode(job) == JobBatchMode.Check &&
+                error is (System.Xml.XmlException or System.Runtime.InteropServices.ExternalException))
             {
                 return new(job, url, null, null, null, error.Message, error, jobToken.IsCancellationRequested);
             }
@@ -212,7 +222,7 @@ internal static class BatchDownload
 
         bool Defer(XElement job, Exception? error)
         {
-            if (error is null || !IsTransient(error) || !deferredRetries.Add(job))
+            if (Mode(job) == JobBatchMode.Check || error is null || !IsTransient(error) || !deferredRetries.Add(job))
                 return false;
             var name = (string?)job.Element("Name") ?? "Job";
             priority?.Defer(job);
@@ -258,7 +268,8 @@ internal static class BatchDownload
                     checkedOnly++;
                     if (result.CheckKnown && directory is null && !token.IsCancellationRequested) JobHealth.Success(result.Job);
                     report(result.Job, message, null);
-                    await RefreshColumnsAsync(result.Job);
+                    if (Mode(result.Job) != JobBatchMode.Check || checkMode is null)
+                        await RefreshColumnsAsync(result.Job);
                 }
                 else if (result.Transfer == DownloadResult.Skipped)
                 {
@@ -283,24 +294,63 @@ internal static class BatchDownload
             }
         }
 
+        // A changed operation may introduce or remove a destination. Drain ongoing work,
+        // plan all pending mode changes together, and rebuild the path reservations before
+        // any newly selected download can write. The originally dispatched job is fixed.
+        bool ModeChanged(XElement job) => plannedModes.TryGetValue(job, out var planned) && planned != Mode(job);
+        long processedModeRevision = 0;
+        async Task ReplanModesAsync(XElement dispatched, bool allowDeferredRetry = true)
+        {
+            if (priority is null || directory is not null || priority.ModeRevision == processedModeRevision) return;
+            XElement[] Changed() => selected.Where(job => !Removed(job) && !JobToken(job).IsCancellationRequested
+                && (ReferenceEquals(job, dispatched) || priority.CanPrioritize(job)) && ModeChanged(job)).ToArray();
+            var drained = false;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var revision = priority.ModeRevision;
+                var changed = Changed();
+                if (changed.Length == 0)
+                {
+                    if (priority.ModeRevision != revision) continue;
+                    processedModeRevision = revision;
+                    break;
+                }
+                if (!drained)
+                {
+                    await FlushAsync(allowDeferredRetry: allowDeferredRetry);
+                    drained = true;
+                    continue;
+                }
+                await JobBatches.RunAsync(changed, concurrency, job => job, PlanJobAsync, token, priority, dispatch: false);
+            }
+            if (drained)
+            {
+                pathCounts = CountPaths();
+                protectedPaths = ProtectPaths(pathCounts);
+            }
+        }
+
         try
         {
             foreach (var job in PendingOrder(selected))
             {
                 token.ThrowIfCancellationRequested();
                 var exclusive = DownloadOptions.ReadFlag(job, "ExclusiveDownload", fallback: false);
-                plans.TryGetValue(job, out var plan);
                 bool HasConflict(PlannedJob? item) => item is not null
                     && (pathCounts[item.Output].Skip(1).Any() || pathCounts[DirectDownload.GetStatePath(item.Output)].Skip(1).Any());
-                var conflicts = HasConflict(plan);
                 if (exclusive || afterJob is not null)
                     await FlushAsync();
 
+                await ReplanModesAsync(job);
+                plans.TryGetValue(job, out var plan);
+                var conflicts = HasConflict(plan);
                 if (!Removed(job) && !ReferenceEquals(revisions[job], job.Annotation<JobEdit>()))
                 {
                     await FlushAsync();
                     do { await PlanJobAsync(job); }
                     while (!Removed(job) && !ReferenceEquals(revisions[job], job.Annotation<JobEdit>()));
+                    await ReplanModesAsync(job);
                     pathCounts = CountPaths();
                     protectedPaths = ProtectPaths(pathCounts);
                     plans.TryGetValue(job, out plan);
@@ -320,6 +370,7 @@ internal static class BatchDownload
                     report(job, "Skipped (job removed by script)", null);
                     continue;
                 }
+                if (Mode(job) != JobBatchMode.Check && EnabledForBatch(job)) usedDownloadMode = true;
                 if (plan is null)
                 {
                     if (planningErrors.TryGetValue(job, out var failure))
@@ -379,10 +430,12 @@ internal static class BatchDownload
                 var exclusive = DownloadOptions.ReadFlag(job, "ExclusiveDownload", fallback: false);
                 if (exclusive || afterJob is not null)
                     await FlushAsync(allowDeferredRetry: false);
+                await ReplanModesAsync(job, allowDeferredRetry: false);
 
                 log($"Retrying {(string?)job.Element("Name") ?? "job"} after the remaining jobs.");
                 report(job, "Retrying", null);
                 await PlanJobAsync(job);
+                await ReplanModesAsync(job, allowDeferredRetry: false);
                 if (JobToken(job).IsCancellationRequested)
                 {
                     skipped++;
@@ -392,6 +445,7 @@ internal static class BatchDownload
                 pathCounts = CountPaths();
                 protectedPaths = ProtectPaths(pathCounts);
                 plans.TryGetValue(job, out var plan);
+                if (Mode(job) != JobBatchMode.Check && EnabledForBatch(job)) usedDownloadMode = true;
 
                 if (planningErrors.TryGetValue(job, out var failure))
                 {
@@ -428,7 +482,7 @@ internal static class BatchDownload
         }
 
         token.ThrowIfCancellationRequested();
-        if (hooks && completionRoot is not null)
+        if (hooks && usedDownloadMode && completionRoot is not null)
         {
             try
             {
@@ -443,9 +497,9 @@ internal static class BatchDownload
             }
         }
         token.ThrowIfCancellationRequested();
-        if (directory is null)
+        if (directory is null && usedDownloadMode)
             log($"Checked {checkedOnly} check-only job(s).");
-        log($"Completed {completed}, failed {failed}, skipped {skipped}.");
+        if (usedDownloadMode) log($"Completed {completed}, failed {failed}, skipped {skipped}.");
         return failed;
     }
 

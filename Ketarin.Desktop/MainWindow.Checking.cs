@@ -105,70 +105,76 @@ public partial class MainWindow
 
         await RunJobBatchAsync(selection.Length, "Checking", async (token, advance) =>
         {
-            using var individual = new IndividualJobRun(this, selection.Select(row => row.Xml), token);
-            int newer = 0, current = 0, failed = 0, skipped = 0, unknown = 0;
+            using var individual = new IndividualJobRun(this, selection.Select(row => row.Xml), token, canSwitchOperations: true);
+            var rows = selection.ToDictionary(row => row.Xml);
+            var comparisons = new Dictionary<XElement, int?>();
+            int newer = 0, current = 0, skipped = 0, unknown = 0, downloaded = 0, downloadChecks = 0;
             foreach (var row in selection)
                 row.Report("", JobIndicator.File);
-            async Task CheckRowAsync(JobRow row)
-            {
-                token.ThrowIfCancellationRequested();
-                var jobToken = individual.TokenFor(row.Xml);
-                if (jobToken.IsCancellationRequested)
+            var failed = await BatchDownload.RunAsync(rows.Keys, null, backupPath, RunDownloadHooks, token, WriteLog,
+                (job, result, output) =>
                 {
-                    row.Report("Canceled", JobIndicator.File);
-                    skipped++;
-                    individual.Complete(row.Xml);
-                    advance();
-                    return;
-                }
-                ScrollToRunningJob(row);
-                var baseline = (string?)row.Xml.Attribute(BackupFile.CurrentVersionAttribute);
-                if (!row.Enabled && !(explicitSelection && selection.Length == 1))
-                {
-                    const string reason = "disabled";
-                    row.Report($"Skipped ({reason})");
-                    WriteLog($"{row.Name}: {row.Result}");
-                    skipped++;
-                    individual.Complete(row.Xml);
-                    advance();
-                    return;
-                }
-
-                try
-                {
-                    var result = await CompareJobAsync(row, "version", baseline, jobToken);
-                    if (result is not null && !token.IsCancellationRequested) JobHealth.Success(row.Xml);
-                    RefreshCachedColumnValues(row, CustomColumns);
-                    SaveOperationCheckpoint();
-                    if (result is null)
-                        unknown++;
-                    else if (result > 0)
-                        newer++;
+                    var row = rows[job];
+                    if (comparisons.Remove(job, out var comparison))
+                    {
+                        if (comparison is null) unknown++;
+                        else if (comparison > 0) newer++;
+                        else current++;
+                    }
                     else
-                        current++;
-                }
-                catch (Exception error) when (IsExpected(error) && jobToken.IsCancellationRequested && !token.IsCancellationRequested)
+                    {
+                        if (output is not null) RememberDownloadedFile(row, output);
+                        ReportBatchResult(row, result, output);
+                        WriteLog($"{row.Name}: {result}");
+                        if (result == "Downloaded update") downloaded++;
+                        else if (result == "Download check complete") downloadChecks++;
+                        else if (result == "Canceled" || result.StartsWith("Skipped", StringComparison.Ordinal)
+                            || result == "Update available (hook skipped download)") skipped++;
+                        else if (result is not ("Waiting to retry" or "Retrying") &&
+                            !result.StartsWith("Failed:", StringComparison.Ordinal))
+                        {
+                            // Update/force on a check-only source can still return ordinary metadata results.
+                            if (row.Indicator == JobIndicator.Update) newer++;
+                            else if (row.Indicator == JobIndicator.Success) current++;
+                            else unknown++;
+                        }
+                    }
+                    SaveOperationCheckpoint();
+                    if (result is not ("Waiting to retry" or "Retrying"))
+                    {
+                        individual.Complete(job);
+                        advance();
+                    }
+                }, includeDisabled: explicitSelection && selection.Length == 1,
+                statusProgress: (job, status) => ReportTransferStatus(rows[job], status), reportError: RecordOperationError,
+                reportColumns: (job, values) =>
                 {
-                    row.Report("Canceled", JobIndicator.File);
-                    WriteLog($"{row.Name}: Canceled.");
-                    skipped++;
-                }
-                catch (Exception error) when (IsExpected(error) && !token.IsCancellationRequested)
+                    var row = rows[job];
+                    row.CachedCustomValues = ReadCachedColumns(row, CustomColumns);
+                    row.SetCustomValues(values);
+                    SaveOperationCheckpoint();
+                },
+                reportSize: (job, size) => Dispatcher.Invoke(() => rows[job].ReportRemoteSize(size)),
+                reportPreparing: (job, preparing) =>
                 {
-                    row.Report("Failed");
-                    RecordOperationError(row.Xml, error.Message);
-                    WriteLog($"{row.Name}: {error.Message}");
-                    failed++;
-                }
-                individual.Complete(row.Xml);
-                advance();
-            }
-            var limit = JobBatches.Parallelism(selection[0].Xml);
-            await JobBatches.RunAsync(selection, limit, row => row.Xml, CheckRowAsync, token, individual.Priority);
+                    var row = rows[job];
+                    if (preparing) { ScrollToRunningJob(row); row.ReportChecking(); }
+                    else row.Report("", JobIndicator.File);
+                }, jobCancellation: individual.TokenFor, priority: individual.Priority, initialCheck: true,
+                checkMode: async (job, jobToken) =>
+                {
+                    var row = rows[job];
+                    var result = await CompareJobAsync(row, "version", (string?)job.Attribute(BackupFile.CurrentVersionAttribute), jobToken);
+                    RefreshCachedColumnValues(row, CustomColumns);
+                    comparisons[job] = result;
+                    return (result, row.Result);
+                });
             if (GroupJobs.IsChecked && Search.Text.Length > 0)
                 ApplyFilter();
 
             var summary = $"Updates {newer}, no update {current}, unknown {unknown}, failed {failed}, skipped {skipped}";
+            if (downloaded != 0 || downloadChecks != 0)
+                summary += $", downloaded {downloaded}, download checks {downloadChecks}";
             RecordProfileRun(failed);
             WriteLog(summary);
             return summary;

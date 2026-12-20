@@ -1,5 +1,7 @@
 using System.Xml.Linq;
 
+internal enum JobBatchMode { Check, Update, ForceDownload }
+
 // A run-local ordering override. Priority is retained between destination planning and actual
 // execution; it never changes the profile's saved order or interrupts a dispatched job.
 internal sealed class JobBatchPriority
@@ -8,7 +10,9 @@ internal sealed class JobBatchPriority
     private readonly HashSet<XElement> membership;
     private readonly HashSet<XElement> waiting;
     private readonly Dictionary<XElement, (long Group, int Position)> ranks = new();
+    private readonly Dictionary<XElement, JobBatchMode> modes = new();
     private long revision;
+    private long modeRevision;
 
     internal JobBatchPriority(IEnumerable<XElement> jobs)
     {
@@ -21,14 +25,29 @@ internal sealed class JobBatchPriority
         lock (gate) return waiting.Contains(job);
     }
 
-    internal XElement[] Promote(IEnumerable<XElement> selection)
+    internal JobBatchMode? ModeFor(XElement job)
+    {
+        lock (gate) return modes.TryGetValue(job, out var mode) ? mode : null;
+    }
+
+    internal long ModeRevision { get { lock (gate) return modeRevision; } }
+
+    internal XElement[] Promote(IEnumerable<XElement> selection, JobBatchMode? mode = null)
     {
         lock (gate)
         {
             var selected = selection.Where(waiting.Contains).Distinct().ToArray();
             if (selected.Length == 0) return selected;
             var group = ++revision;
-            for (var i = 0; i < selected.Length; i++) ranks[selected[i]] = (group, i);
+            for (var i = 0; i < selected.Length; i++)
+            {
+                ranks[selected[i]] = (group, i);
+                if (mode is { } requested && (!modes.TryGetValue(selected[i], out var previous) || previous != requested))
+                {
+                    modes[selected[i]] = requested;
+                    modeRevision++;
+                }
+            }
             return selected;
         }
     }

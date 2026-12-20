@@ -416,6 +416,7 @@ Console.WriteLine("PASS: rolling transfer rate, ETA, unknown size, stalls and re
     await exclusiveBatch.WaitAsync(timeout.Token);
 }
 Console.WriteLine("PASS: live pending-job priority across planning, checks and transfers; active jobs, exclusive jobs, retry ordering and concurrency preserved.");
+await CrossOperationPriorityTests.RunAsync();
 
 sealed class VariablePageFixture : HttpMessageHandler
 {

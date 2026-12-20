@@ -154,7 +154,8 @@ public partial class MainWindow
 
         async Task<string> WorkAsync(CancellationToken token, Action advance, InstallProgress? progress)
         {
-            using var individual = !install && download ? new IndividualJobRun(this, rows.Keys, token) : null;
+            using var individual = !install && download ? new IndividualJobRun(this, rows.Keys, token, canSwitchOperations: true) : null;
+            var explicitChecks = new HashSet<XElement>();
             Action<string> log = progress is null ? WriteLog : progress.WriteLog;
             void Advance()
             {
@@ -196,8 +197,12 @@ public partial class MainWindow
                     if (output is not null)
                         RememberDownloadedFile(row, output);
                     SaveOperationCheckpoint();
-                    ReportBatchResult(row, result, output);
-                    if (progress is null) log($"{row.Name}: {result}");
+                    var checkedExplicitly = explicitChecks.Remove(job);
+                    if (!checkedExplicitly) ReportBatchResult(row, result, output);
+                    if (progress is null)
+                    {
+                        if (!checkedExplicitly) log($"{row.Name}: {result}");
+                    }
                     else
                     {
                         progress.Finish(row, result);
@@ -242,7 +247,15 @@ public partial class MainWindow
                     }
                     else
                         row.Report("", JobIndicator.File);
-                }, jobCancellation: individual is null ? null : individual.TokenFor, priority: individual?.Priority);
+                }, jobCancellation: individual is null ? null : individual.TokenFor, priority: individual?.Priority,
+                checkMode: async (job, jobToken) =>
+                {
+                    var row = rows[job];
+                    var result = await CompareJobAsync(row, "version", (string?)job.Attribute(BackupFile.CurrentVersionAttribute), jobToken);
+                    RefreshCachedColumnValues(row, CustomColumns);
+                    explicitChecks.Add(job);
+                    return (result, row.Result);
+                });
             if (CustomColumns.Length > 0 && Jobs.ItemsSource is ListCollectionView view)
             {
                 ApplyGrouping(view);
