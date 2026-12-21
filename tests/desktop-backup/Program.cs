@@ -1754,9 +1754,9 @@ internal static class Program
             cancel.Tick += (_, _) =>
             {
                 var dialog = Application.Current.Windows.OfType<Window>()
-                    .FirstOrDefault(item => item.Owner == window && item.Title == "Remove jobs");
+                    .FirstOrDefault(item => item.Owner == window && item.IsVisible);
                 if (dialog is null) return;
-                shown = true;
+                shown = dialog.Title == "Delete jobs";
                 cancel.Stop();
                 dialog.Close();
             };
@@ -1766,7 +1766,7 @@ internal static class Program
             window.RaiseEvent(delete);
             cancel.Stop();
             if (!delete.Handled || !shown || grid.Items.Count != originalCount)
-                throw new Exception("Delete did not open the cancellable Remove jobs dialog.");
+                throw new Exception("Delete did not open the cancellable Delete jobs dialog.");
 
             var job = Find("Compiler");
             var jobType = job.GetType();
@@ -5796,11 +5796,11 @@ internal static class Program
             grid.SelectedItem = grid.Items.Cast<object>().Single(item => Equals(item.GetType().GetProperty("Name")!.GetValue(item), "Mapped job"));
             window.Dispatcher.BeginInvoke(() =>
             {
-                var dialog = Application.Current.Windows.Cast<Window>().Single(item => item.Title == "Remove jobs");
+                var dialog = Application.Current.Windows.Cast<Window>().Single(item => item.Title == "Delete jobs");
                 var panel = (StackPanel)dialog.Content;
                 panel.Children.OfType<CheckBox>().Single().IsChecked = true;
                 panel.Children.OfType<StackPanel>().Single().Children.OfType<Button>()
-                    .Single(button => Equals(button.Content, "Remove jobs")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    .Single(button => Equals(button.Content, "Delete")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }, DispatcherPriority.ApplicationIdle);
             Action("RemoveJob", window, new RoutedEventArgs());
             if (Reopen().Root!.Elements("ApplicationJob").Any(job => (string?)job.Element("Name") == "Mapped job")
