@@ -31,8 +31,13 @@ internal static class JobConversion
             yield return new(job, null, SourceSnapshot(job), source, "Download source: " + source.Name.LocalName);
         foreach (var step in job.Element("SetupInstructions")?.Elements("SetupInstruction") ?? [])
             if (SetupScriptConversion.Convert(step) is { } replacement)
+            {
+                foreach (var metadata in step.Elements().Where(field => field.Name.LocalName is "Description" or "Enabled"))
+                    replacement.Add(new XElement(metadata));
                 yield return new(job, step, new XElement(step), replacement, "Setup: " + ((string?)replacement.Attribute(SetupPlan.InstructionType) ?? "").Replace("Instruction", ""));
+            }
     }
 
 }
+
 

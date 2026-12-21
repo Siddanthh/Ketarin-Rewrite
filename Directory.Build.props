@@ -1,10 +1,10 @@
 <Project>
   <PropertyGroup>
-    <Version>1.0.0-rc.36</Version>
+    <Version>1.0.0-rc.46</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <Product>Ketarin (rewrite)</Product>
-    <Description>Independent modern rewrite of Ketarin, an automated package downloader.</Description>
+    <Description>Ketarin Rewrite, an automated package downloader.</Description>
     <Copyright>Original Ketarin: Canneverbe Limited and contributors. Rewrite: Ketarin rewrite contributors.</Copyright>
     <Authors>Ketarin rewrite contributors</Authors>
     <PackageLicenseExpression>GPL-2.0-only</PackageLicenseExpression>
@@ -15,5 +15,11 @@
     <WarningsAsErrors>$(WarningsAsErrors);NU1900;NU1903;NU1904;NU1905</WarningsAsErrors>
   </PropertyGroup>
 </Project>
+
+
+
+
+
+
 
 

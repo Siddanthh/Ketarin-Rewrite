@@ -54,6 +54,25 @@ internal static class ConversionTests
         Require((string?)extract.Element("Destination") == @"D:\Some Folder", "Quoted archive destination was misread.");
         Require((string?)extract.Element("Flatten") == "true", "Flatten flag lost.");
         Setup("""7z x -y -o"D:\Some Folder" "{file}" """, "ExtractArchive");
+        var bins = Setup("""7z x -o"C:\bins" {file} -aoa""", "ExtractArchive");
+        Require((string?)bins.Element("Destination") == @"C:\bins" && (string?)bins.Element("Flatten") == "false"
+            && (string?)bins.Element("Overwrite") == "true" && (string?)bins.Element("Include") == "", "Explicit overwrite conversion lost its settings.");
+        var plugins = Setup("""7z x -o"%appdata%\VapourSynth\plugins64" {file} -aoa""", "ExtractArchive");
+        Require((string?)plugins.Element("Destination") == @"%appdata%\VapourSynth\plugins64", "AppData destination was not preserved.");
+        Setup("""7za e -aoa -o"%LOCALAPPDATA%\Example Folder" "{file}" """, "ExtractArchive");
+        var disabled = Step("""7z x -o"C:\bins" {file} -aoa""");
+        disabled.Add(new XElement("Enabled", false), new XElement("Description", "Extract later"));
+        var convertedDisabled = JobConversion.Find(Job("https://example.test/file.zip", new XElement("SetupInstructions", disabled))).Single();
+        Require(!SetupPlan.IsEnabled(convertedDisabled.After) && (string?)convertedDisabled.After.Element("Description") == "Extract later",
+            "Conversion lost the disabled flag or instruction description.");
+        foreach (var rejected in new[] {
+            """7z x -o"%USERPROFILE%\out" {file} -aoa""",
+            """7z x -o%APPDATA%\out {file} -aoa""",
+            """7z x -o"%APPDATA%\%TEMP%" {file} -aoa""",
+            """7z x -o"C:\bins" "%APPDATA%\archive.7z" -aoa""",
+            """7z x -o"C:\bins" {file} -aos""",
+            """7z x -o"%APPDATA%\out" {file} -aoa && echo bad""" })
+            Require(SetupScriptConversion.Convert(Step(rejected)) is null, "Unsafe or ambiguous command converted: " + rejected);
         Setup("""copy /y "{file}" "D:\Apps\app.exe" """, "CopyFile");
         Setup("""move /y "{file}" "D:\Apps\app.exe" """, "MovePath");
         Require((string?)Setup("""del /q "D:\Apps\obsolete.exe" """, "DeletePath").Element("SourceKind") == "File", "Delete type guard absent.");
@@ -72,3 +91,4 @@ internal static class ConversionTests
         Console.WriteLine("PASS: source conversion, setup conversion, unsafe command rejection, Python hook expansion and output.");
     }
 }
+

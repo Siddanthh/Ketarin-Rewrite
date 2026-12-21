@@ -116,7 +116,7 @@ internal static class FileUpdateCheck
             }
         }
 
-        if (hasFile && BackupFile.SourceType(job) == DotNetReleaseSource.Kind && variables.SourceChecksum is null)
+        if (hasFile && BackupFile.SourceType(job) is (DotNetReleaseSource.Kind or GitHubAdditionalSources.RawFile) && variables.SourceChecksum is null)
             await variables.ResolveDownloadAsync(token);
         if (hasFile && (variables.SourceChecksum ?? await DownloadChecksum.ReadAsync(job, variables, token, forCheck: true)) is { } checksum)
         {

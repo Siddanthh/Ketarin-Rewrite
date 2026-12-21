@@ -44,6 +44,7 @@ public partial class MainWindow
         DialogLayout.RememberSize(dialog, "ProfileVariables");
         if (preferences.MaximizeVariableEditor) dialog.WindowState = WindowState.Maximized;
         panel.Children.Add(editor.MountVariables(dialog));
+        ContextNavigation.Attach(dialog, (direction, origin) => editor.TryNavigateVariables(direction, origin, standalone: true));
         apply.Click += (_, _) => TryAction(() =>
         {
             if (!collectScopes()) return;
@@ -119,3 +120,4 @@ public partial class MainWindow
                 SharedVariables.Read(), CapturePortableDesktopView()));
     }
 }
+

@@ -10,6 +10,8 @@ internal sealed class DesktopPreferences
     public int DownloadLimitKiB { get; set; }
     public bool UsePowerShell7 { get; set; }
     public bool CacheFetchedPages { get; set; } = true;
+    private int maxCachedProfiles = 5;
+    public int MaxCachedProfiles { get => maxCachedProfiles; set => maxCachedProfiles = Math.Max(0, value); }
     public Dictionary<string, bool> Columns { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, ColumnPlacement> ColumnLayout { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, ProfileRun> Runs { get; set; } = new(StringComparer.OrdinalIgnoreCase);

@@ -12,8 +12,8 @@ internal static class SetupScriptConversion
         if ((string?)item.Attribute(SetupPlan.InstructionType) != "CustomSetupInstruction"
             || (string?)item.Element("Type") is not (null or "Batch")) return null;
         var code = ((string?)item.Element("Code") ?? "").Trim();
-        // No shell expansion, pipelines, conditionals, multi-line scripts, redirects or command substitution.
-        if (code.Length == 0 || code.Length > 8192 || code.IndexOfAny(['\r','\n','&','|','<','>','^','%','!',';']) >= 0) return null;
+        // Reject shell control syntax. A narrowly validated quoted AppData destination is allowed below.
+        if (code.Length == 0 || code.Length > 8192 || code.IndexOfAny(['\r','\n','&','|','<','>','^','!',';']) >= 0) return null;
         var matches = Regex.Matches(code, @"(?:[^\s""]+|""[^""]*"")+");
         if (string.Join(" ", matches.Select(m => m.Value)) != Regex.Replace(code, @"\s+(?=(?:[^""]*""[^""]*"")*[^""]*$)", " ")) return null;
         var args = matches.Select(m => m.Value.Replace("\"", "")).ToArray();
@@ -36,13 +36,22 @@ internal static class SetupScriptConversion
             var options = a.Skip(1).Where(x => x.StartsWith('-')).ToArray();
             var vals = a.Skip(1).Where(x => !x.StartsWith('-')).ToArray();
             var dest = options.Where(x => x.StartsWith("-o", StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (dest.Length == 1 && dest[0].Length > 2 && vals.Length >= 1 && Exact(vals[0]) && options.Any(x => Same(x, "-y")) &&
+            var safeExpansion = !code.Contains('%') || dest.Length == 1
+                && !command.Contains('%') && a.Count(value => value.Contains('%')) == 1
+                && Regex.IsMatch(dest[0][2..], @"\A%(?:APPDATA|LOCALAPPDATA)%(?:[\\/][^%]*)?\z",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                && matches.Any(match => match.Value.Replace("\"", "") == dest[0]
+                    && Regex.IsMatch(match.Value, @"\A(?:-o""[^""]+""|""-o[^""]+"")\z", RegexOptions.IgnoreCase));
+            if (dest.Length == 1 && dest[0].Length > 2 && vals.Length >= 1 && Exact(vals[0]) && safeExpansion
+                && options.Any(x => Same(x, "-y") || Same(x, "-aoa")) &&
                 options.All(x => Same(x, "-y") || Same(x, "-r") || Same(x, "-aoa") || x == dest[0])
                 && (vals.Length == 1 || options.Any(x => Same(x, "-r")))
                 && vals.Skip(1).All(x => x.Length > 0 && !x.StartsWith('@') && !x.StartsWith('/') && !x.Contains(':')))
                 return Step("ExtractArchive", ("Archive", vals[0]), ("Destination", dest[0][2..]), ("Include", string.Join(';', vals.Skip(1))),
                     ("Flatten", Same(a[0], "e") ? "true" : "false"), ("Overwrite", "true"));
         }
+        if (code.Contains('%'))
+            return null;
         if (cmd is "copy" or "move" && a is [var flag, var from, var to] && Same(flag, "/y") && FileLike(from) && FileLike(to))
             return cmd == "copy" ? Step("CopyFile", ("Source", from), ("Target", to)) : Step("MovePath", ("Source", from), ("Target", to), ("Overwrite", "true"), ("SourceKind", "File"));
         if (cmd == "del" && a is [var quiet, var file] && Same(quiet, "/q") && FileLike(file))
@@ -80,3 +89,4 @@ internal static class SetupScriptConversion
         return null;
     }
 }
+

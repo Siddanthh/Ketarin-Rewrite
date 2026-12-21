@@ -4,7 +4,7 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 from threading import Thread
-from xml.etree.ElementTree import Element, SubElement, ElementTree
+from xml.etree.ElementTree import Element, SubElement, ElementTree, parse
 
 requests = Counter()
 probes = Counter()
@@ -69,6 +69,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, TemporaryDirector
     assert requests == {"/good.exe": 2}
     disabled = next(entry for entry in root if entry.findtext("Name") == "Disabled")
     single = Element("Jobs")
+    disabled.set("Guid", "26117641-f8bf-4fd1-8a44-c4b0b2d4b977")
     single.append(disabled)
     SubElement(disabled, "TargetPath").text = str(directory / "disabled.exe")
     ElementTree(single).write(backup)
@@ -83,7 +84,59 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, TemporaryDirector
     assert repeated.returncode == 0 and "HTTP 304" in repeated.stdout, repeated
     assert requests["/disabled.exe"] == 2 and probes["/disabled.exe"] == 0, (requests, probes)
     assert (directory / "disabled.exe").read_bytes() == b"downloaded"
+
+    # A local edit (even with the same file length) is damage, not a loss of
+    # ownership. Check should detect it and Update should repair the bytes.
+    edited_path = directory / "disabled.exe"
+    edited_path.write_bytes(b"LOCAL EDIT")
+    checked = run(["dotnet", str(dll), "check", str(backup), "Disabled"], capture_output=True, text=True, timeout=20)
+    assert checked.returncode == 0 and "Update available" in checked.stdout, checked
+    repaired = run([*silent, "/appname=Disabled"], capture_output=True, text=True, timeout=20)
+    assert repaired.returncode == 0 and "modified locally" in repaired.stdout, repaired
+    assert edited_path.read_bytes() == b"downloaded"
+    assert requests["/disabled.exe"] == 3
+    # Opting out of saved integrity comparisons keeps an unchanged remote file
+    # even after a same-size edit; enabling it again repairs the file.
+    edited_path.write_bytes(b"LOCAL EDIT")
+    settings = parse(backup)
+    flags = SubElement(settings.getroot(), "DownloadSettings")
+    SubElement(flags, "VerifyDownloadIntegrity").text = "false"
+    settings.write(backup)
+    unchecked = run(["dotnet", str(dll), "check", str(backup), "Disabled"], capture_output=True, text=True, timeout=20)
+    assert unchecked.returncode == 0 and "No change" in unchecked.stdout, unchecked
+    skipped_edit = run([*silent, "/appname=Disabled"], capture_output=True, text=True, timeout=20)
+    assert skipped_edit.returncode == 0 and "HTTP 304" in skipped_edit.stdout, skipped_edit
+    assert edited_path.read_bytes() == b"LOCAL EDIT"
+    settings = parse(backup)
+    settings.getroot().find("DownloadSettings/VerifyDownloadIntegrity").text = "true"
+    settings.write(backup)
+    repaired = run([*silent, "/appname=Disabled"], capture_output=True, text=True, timeout=20)
+    assert repaired.returncode == 0 and edited_path.read_bytes() == b"downloaded", repaired
+    assert requests["/disabled.exe"] == 5
+
+    # Metadata identifies the job, not just the path or source URL.
+    other = parse(backup)
+    other.find("ApplicationJob").set("Guid", "ecb0ef5e-20c0-4caf-8ed9-a21cd210fc30")
+    SubElement(other.getroot().find("DownloadSettings"), "ProtectUnrecognizedOutputs").text = "false"
+    other.write(backup)
+    edited_path.write_bytes(b"LOCAL EDIT")
+    rejected = run([*silent, "/appname=Disabled"], capture_output=True, text=True, timeout=20)
+    assert "could not be verified as belonging" in rejected.stdout, rejected
+    assert edited_path.read_bytes() == b"LOCAL EDIT"
+    assert requests["/disabled.exe"] == 5
     root = Element("Jobs")
+    flags = SubElement(root, "DownloadSettings")
+    SubElement(flags, "ProtectUnrecognizedOutputs").text = "false"
+    unknown = directory / "unknown.exe"
+    unknown.write_bytes(b"unrecognized")
+    job("Unknown", "/unknown.exe", TargetPath=str(unknown))
+    ElementTree(root).write(backup)
+    allowed = run(["dotnet", str(dll), "update-profile", str(backup)], capture_output=True, text=True, timeout=20)
+    assert allowed.returncode == 0 and unknown.read_bytes() == b"downloaded", allowed
+    assert "overwrite protection is disabled" in allowed.stdout, allowed
+    root = Element("Jobs")
+    flags = SubElement(root, "DownloadSettings")
+    SubElement(flags, "ProtectUnrecognizedOutputs").text = "false"
     target = directory / "fixed-collision.exe"
     job("Fixed conflict one", "/fixed-a.exe", TargetPath=str(target))
     job("Fixed conflict two", "/fixed-b.exe", TargetPath=str(target))
@@ -94,3 +147,5 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, TemporaryDirector
     assert not target.exists()
     print("PASS: batch category filter, disabled and check-only skips, duplicate paths, unsafe names, existing-file protection, and repeat download.")
     server.shutdown()
+
+

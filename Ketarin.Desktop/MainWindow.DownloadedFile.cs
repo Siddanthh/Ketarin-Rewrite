@@ -11,12 +11,13 @@ public partial class MainWindow
 {
     private void UpdateDownloadedFileMenu(object sender, RoutedEventArgs e)
     {
+        BulkEditAction.Visibility = Jobs.SelectedItems.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         var row = Selected;
         PrioritizeSelectedJobsAction.IsEnabled = individualJobRun is { } priorityRun && SelectedJobsInSortOrder().Any(item => priorityRun.CanPrioritize(item.Xml));
         PrioritizeAsAction.IsEnabled = PrioritizeSelectedJobsAction.IsEnabled && individualJobRun is { CanSwitchOperations: true };
         CancelSelectedJobsAction.IsEnabled = individualJobRun is { } run && SelectedJobsInSortOrder().Any(item => run.CanCancel(item.Xml));
         var hasFile = row is not null && File.Exists(BackupFile.PreviousPath(row.Xml));
-        OpenDownloadedFileAction.IsEnabled = hasFile && row?.IsDownloading == false;
+        OpenDownloadedFileAction.IsEnabled = OpenFileCandidates(SelectedJobsInSortOrder()).Length > 0;
         DownloadedPropertiesAction.IsEnabled = hasFile;
         RenameDownloadedFileAction.IsEnabled = hasFile && operation is null;
     }
@@ -45,7 +46,7 @@ public partial class MainWindow
         content.Children.Add(buttons);
         var dialog = new Window
         {
-            Title = "Rename downloaded file", Owner = UiOwner, Content = content,
+            Title = "Rename file", Owner = UiOwner, Content = content,
             SizeToContent = SizeToContent.Height, Width = 420, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
@@ -126,3 +127,4 @@ public partial class MainWindow
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShellExecuteEx(ref ShellExecuteInfo request);
 }
+

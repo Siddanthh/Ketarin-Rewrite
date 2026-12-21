@@ -35,7 +35,7 @@ internal sealed partial class JobVariables
             {
                 var source = job.Element(GitHubReleaseSource.Kind) ?? throw new InvalidDataException("Configure a GitHub release source.");
                 var selection = GitHubReleaseSource.SelectionUrl((string?)source.Element("Repository") ?? "", (string?)source.Element("Tag"));
-                ReleaseAsset = GitHubReleaseSource.Pick(await GitHubReleaseSource.ListAsync(client, selection, cancellationToken, writeLog),
+                ReleaseAsset = GitHubReleaseSource.Pick(await GitHubReleaseSource.ListAsync(client, selection, cancellationToken, writeLog, GitHubReleaseSource.ReadChannel(source)),
                     (string?)source.Element("Asset") ?? "");
                 GitHubReleaseSource.ObserveRepository(job, selection, ReleaseAsset.Download, writeLog);
                 SetSourceVersion(ReleaseAsset.Tag);
@@ -62,7 +62,15 @@ internal sealed partial class JobVariables
             {
                 var source = job.Element(GitHubAdditionalSources.RawFile)
                     ?? throw new InvalidDataException("Configure a GitHub repository file.");
-                return configuredUrl = GitHubAdditionalSources.RepositoryFile(source);
+                var raw = GitHubAdditionalSources.RepositoryFile(source);
+                // Do not override a user-configured checksum.
+                if (((string?)job.Element("HashType") is null or "" or "None")
+                    && await GitHubAdditionalSources.FindRepositoryFileAsync(client, source, cancellationToken, writeLog) is { } file)
+                {
+                    ReleaseAsset = file.Asset;
+                    SourceChecksum = file.Checksum;
+                }
+                return configuredUrl = raw;
             }
             case DotNetReleaseSource.Kind:
             {
@@ -117,3 +125,4 @@ internal sealed partial class JobVariables
         return MegaTransfer.IsMega(http) ? MegaTransfer.Validate(http) : http;
     }
 }
+

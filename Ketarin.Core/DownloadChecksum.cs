@@ -3,6 +3,7 @@ using System.Xml.Linq;
 
 internal sealed record DownloadChecksum(HashAlgorithmName Algorithm, string Expected)
 {
+    internal static readonly HashAlgorithmName GitBlobSha1 = new("GitBlobSha1");
     private static readonly HashAlgorithmName Crc32 = new("CRC32");
     private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(value =>
     {
@@ -56,6 +57,16 @@ internal sealed record DownloadChecksum(HashAlgorithmName Algorithm, string Expe
             return string.Equals(Expected, sha256, StringComparison.OrdinalIgnoreCase);
 
         await using var stream = File.OpenRead(path);
+        if (Algorithm == GitBlobSha1)
+        {
+            using var blob = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+            blob.AppendData(System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"blob {stream.Length}\0")));
+            var bytes = new byte[64 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(bytes, cancellationToken)) != 0)
+                blob.AppendData(bytes, 0, read);
+            return string.Equals(Expected, Convert.ToHexString(blob.GetHashAndReset()), StringComparison.OrdinalIgnoreCase);
+        }
         if (Algorithm == Crc32)
         {
             var buffer = new byte[64 * 1024];

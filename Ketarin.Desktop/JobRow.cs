@@ -232,6 +232,17 @@ internal sealed class JobRow(XElement xml) : INotifyPropertyChanged
         StatusChanged?.Invoke(this);
     }
 
+    internal readonly record struct ResultSnapshot(string Result, JobIndicator Indicator, long? RemoteSize);
+
+    internal ResultSnapshot? CaptureResult() => indicator != JobIndicator.Running && Result.Length > 0
+        ? new(Result, indicator, remoteSize) : null;
+
+    internal void RestoreResult(ResultSnapshot snapshot)
+    {
+        remoteSize = snapshot.RemoteSize;
+        Report(snapshot.Result, snapshot.Indicator);
+    }
+
     private static readonly PropertyChangedEventArgs[] TransferNotifications =
         [new(nameof(Progress)), new(nameof(IsIndeterminate)), new(nameof(ProgressLabel)), new(nameof(ProgressTooltip))];
     private static readonly PropertyChangedEventArgs[] ResultNotifications =

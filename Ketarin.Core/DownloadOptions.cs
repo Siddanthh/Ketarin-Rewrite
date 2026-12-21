@@ -12,9 +12,12 @@ internal static class DownloadOptions
     internal static XElement? ForJob(XElement? job) => WorkspaceDefaults.Section(job?.Parent, "DownloadSettings");
     internal static int Retries(XElement? settings) => Read(settings, "RetryCount", 2, 0, MaxRetries);
 
+    internal static bool VerifyDownloadIntegrity(XElement? job) => ReadFlag(ForJob(job), "VerifyDownloadIntegrity", true);
+    internal static bool ProtectUnrecognizedOutputs(XElement? job) => ReadFlag(ForJob(job), "ProtectUnrecognizedOutputs", true);
     internal static bool UpdateOnStartup(XElement? settings) =>
         bool.TryParse((string?)settings?.Element("UpdateAtStartup"), out var enabled) && enabled;
 
     internal static bool ReadFlag(XElement? settings, string name, bool fallback) =>
         bool.TryParse((string?)settings?.Element(name), out var value) ? value : fallback;
 }
+

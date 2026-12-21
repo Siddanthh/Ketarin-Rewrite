@@ -501,20 +501,23 @@ public partial class JobEditor
         VariableList.IsVisibleChanged += (_, _) => ScheduleAutoLoad();
         VariableList.IsEnabledChanged += (_, _) => ScheduleAutoLoad();
 
-        void FindNext()
+        void FindMatch(int direction)
         {
-            if (search.Text.Length == 0)
-                return;
-            var from = Math.Min(page.Text.Length, page.SelectionStart + (page.SelectionLength > 0 ? 1 : 0));
-            var result = page.Text.IndexOf(search.Text, from, StringComparison.OrdinalIgnoreCase);
-            if (result < 0)
-                result = page.Text.IndexOf(search.Text, StringComparison.OrdinalIgnoreCase);
-            if (result < 0)
-                status.Text = "Text not found.";
-            else
-                SelectText(result, search.Text.Length);
+            if (search.Text.Length == 0) return;
+            var result = FindPreviewMatch(page.Text, search.Text, page.SelectionStart, page.SelectionLength, direction);
+            if (result < 0) status.Text = "Text not found.";
+            else SelectText(result, search.Text.Length);
         }
 
+        navigatePreviewSearch = (direction, origin) =>
+        {
+            if (search.Text.Length == 0 ||
+                !(ContextNavigation.IsInside(search, origin) || ContextNavigation.IsInside(page, origin) ||
+                  search.IsKeyboardFocusWithin || page.IsKeyboardFocusWithin))
+                return false;
+            FindMatch(direction);
+            return true;
+        };
         void UseMarker(bool start)
         {
             if (selected is not { } row || page.SelectionLength == 0)
@@ -542,7 +545,7 @@ public partial class JobEditor
             else
                 await Run(row => Load(row, focus: true));
         };
-        FindInPreview.Click += (_, _) => FindNext();
+        FindInPreview.Click += (_, _) => FindMatch(1);
         GoToPreviewMatch.Click += async (_, _) => await Run(row => Match(row, copy: false));
         foreach (var marker in new[] { AddButton("Use as start", (_, _) => UseMarker(start: true)),
                      AddButton("Use as end", (_, _) => UseMarker(start: false)) })
@@ -567,7 +570,7 @@ public partial class JobEditor
             if (args.Key != Key.Enter)
                 return;
             args.Handled = true;
-            FindNext();
+            FindMatch(1);
         };
         VariableEditorBody.PreviewKeyDown += (_, args) =>
         {
@@ -793,6 +796,7 @@ public partial class JobEditor
         public string Value { get; set; } = "";
     }
 }
+
 
 
 

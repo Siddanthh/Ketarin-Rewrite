@@ -3,14 +3,14 @@ using System.Xml.Linq;
 
 internal static class BackupAudit
 {
-    public static int Run(IReadOnlyList<XElement> jobs, Action<string>? log = null)
+    public static int Run(IReadOnlyList<XElement> jobs, Action<string>? log = null, bool scriptHooksEnabled = false)
     {
         log ??= Console.WriteLine;
         var names = jobs.ToLookup(Name, StringComparer.OrdinalIgnoreCase);
         var flagged = 0;
         foreach (var job in jobs)
         {
-            var findings = Inspect(job).Concat(JobHealth.Findings(job)).ToList();
+            var findings = Inspect(job, scriptHooksEnabled).Concat(JobHealth.Findings(job)).ToList();
             var name = Name(job);
             if (names[name].Skip(1).Any())
                 findings.Add("Name is shared by multiple jobs. Select by GUID if available.");
@@ -27,20 +27,25 @@ internal static class BackupAudit
         return 0;
     }
 
-    private static IEnumerable<string> Inspect(XElement job)
+    private static IEnumerable<string> Inspect(XElement job, bool scriptHooksEnabled)
     {
         if (BackupFile.SourceType(job) is not ("FixedUrl" or GitHubReleaseSource.Kind or GitHubAdditionalSources.Artifacts
             or GitHubAdditionalSources.RawFile or GitHubAdditionalSources.Archive or DotNetReleaseSource.Kind
             or SourceForgeSource.Kind or ForgeReleaseSource.GitLab or ForgeReleaseSource.Forgejo))
             yield return "Download source other than FixedUrl.";
 
-        var url = (string?)job.Element("FixedDownloadUrl");
-        if (BackupFile.SourceType(job) == "FixedUrl" && string.IsNullOrWhiteSpace(url))
+        var usesFixedUrl = BackupFile.SourceType(job) == "FixedUrl";
+        // Keep the saved URL for switching sources, but do not audit an unused
+        // URL as though it were the active GitHub/forge/other download source.
+        var url = usesFixedUrl ? (string?)job.Element("FixedDownloadUrl") : null;
+        if (usesFixedUrl && string.IsNullOrWhiteSpace(url))
             yield return "Empty download URL.";
         if (GitHubReleaseSource.ObservedRepositoryMove(job) is { } move)
             yield return move;
+        if (VersionedAssetFinding(job) is { } assetFinding)
+            yield return assetFinding;
 
-        if (job.Elements().Any(element => element.Name.LocalName is "ExecutePreCommand" or "ExecuteCommand"
+        if (!scriptHooksEnabled && job.Elements().Any(element => element.Name.LocalName is "ExecutePreCommand" or "ExecuteCommand"
             && !string.IsNullOrWhiteSpace(element.Value)))
             yield return "Pre- or post-download command requires script hooks to be enabled.";
 
@@ -83,6 +88,8 @@ internal static class BackupAudit
             or "Archive" or "Destination" or "Include" or "Exclude" or "RegistryFile" or "RegistryKey" or "ValueName" or "ValueData" or "ShortcutName" or "WorkingDirectory" or "IconPath" or "IconIndex");
         foreach (var field in inspected)
         {
+            if (!usesFixedUrl && field.Name.LocalName == "FixedDownloadUrl")
+                continue;
             var missing = JobVariables.Placeholder.Matches(field.Value)
                 .Where(match => !(match.Groups[1].Value == "url" && match.Groups[2].Value is "ext" or "basefile" or "filename" or "filenameWithoutExtension"))
                 .SelectMany(match => match.Groups[2].Value.StartsWith("ifempty:", StringComparison.Ordinal)
@@ -100,6 +107,65 @@ internal static class BackupAudit
                 ContainsFunction((string?)variable.Element("Url"))
                 || ContainsFunction((string?)variable.Element("TextualContent"))))
             yield return "URL or text variable uses a variable function outside the supported set.";
+    }
+
+    private static readonly Regex VersionedAssetToken = new(
+        @"(?<![A-Za-z0-9])(?:[vVpPrR])?(?<version>20[0-9]{2}[-_.](?:0[1-9]|1[0-2])[-_.](?:0[1-9]|[12][0-9]|3[01])|20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])|[0-9]+(?:\.[0-9]+){1,4}(?:[-.]?(?:alpha|beta|preview|pre|rc|dev|nightly)\.?[0-9]*)?)(?![A-Za-z0-9])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    // Only audit automatic release selection. A pinned tag can safely use the
+    // exact asset name; a wildcard-free unversioned name is also valid.
+    internal static string? VersionedAssetFinding(XElement job)
+    {
+        var kind = BackupFile.SourceType(job);
+        if (kind is not (GitHubReleaseSource.Kind or ForgeReleaseSource.GitLab or ForgeReleaseSource.Forgejo))
+            return null;
+        var source = job.Element(kind);
+        var name = ((string?)source?.Element("Asset"))?.Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > 255 || name.Contains('*')
+            || !string.IsNullOrWhiteSpace((string?)source?.Element("Tag")))
+            return null;
+
+        // Prefer a known version from the last resolved release when possible.
+        // For an unrecognised tag, use obvious dotted versions/date tokens only;
+        // plain architecture/build numbers are not sufficient evidence.
+        var tag = ((string?)job.Attribute(BackupFile.CurrentVersionAttribute.Namespace + "sourceVersion"))?.Trim();
+        Group? version = null;
+        if (!string.IsNullOrEmpty(tag) && tag.Length <= 128)
+        {
+            var tagMatch = Regex.Match(tag, @"\A(?:[vVpPrR])?(?<version>[0-9]+(?:[._-][0-9]+)*(?:[-.]?(?:alpha|beta|preview|pre|rc|dev|nightly)\.?[0-9]*)?)\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (tagMatch.Success)
+            {
+                var value = tagMatch.Groups["version"].Value;
+                var literal = Regex.Escape(value);
+                // Some projects change separators in the filename (v1.2.3
+                // becomes 1_2_3), or remove dots entirely (7-Zip: 25.01 -> 2501).
+                if (Regex.IsMatch(value, @"\A[0-9]+(?:\.[0-9]+)+\z"))
+                    literal = literal.Replace(@"\.", "[._-]", StringComparison.Ordinal);
+                var match = Regex.Match(name, @"(?<![A-Za-z0-9])(?:[vVpPrR])?(?<version>" + literal + @")(?![A-Za-z0-9]|\.[0-9]+(?:[._-]|$))",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                if (!match.Success && Regex.IsMatch(value, @"\A[0-9]+(?:\.[0-9]+)+\z"))
+                {
+                    var compact = value.Replace(".", "", StringComparison.Ordinal);
+                    if (compact.Length >= 4)
+                        match = Regex.Match(name, @"(?<![0-9])(?<version>" + Regex.Escape(compact) + @")(?![0-9])",
+                            RegexOptions.CultureInvariant);
+                }
+                if (match.Success)
+                    version = match.Groups["version"];
+            }
+        }
+        if (version is null)
+        {
+            var match = VersionedAssetToken.Match(name);
+            if (match.Success)
+                version = match.Groups["version"];
+        }
+        if (version is null)
+            return null;
+        var suggestion = name[..version.Index] + "*" + name[(version.Index + version.Length)..];
+        return $"Asset filename '{name}' appears version-specific. Consider '{suggestion}' for automatic releases (review that it matches exactly one asset).";
     }
 
     internal static string[] PossiblyUnusedVariables(XElement job)
@@ -136,3 +202,4 @@ internal static class BackupAudit
 
     private static string Name(XElement job) => (string?)job.Element("Name") ?? "(unnamed)";
 }
+

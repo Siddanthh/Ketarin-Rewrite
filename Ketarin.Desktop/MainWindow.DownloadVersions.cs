@@ -130,7 +130,7 @@ public partial class MainWindow
         view.Columns.Add(new GridViewColumn { Header = "File", Width = 370, DisplayMemberBinding = new System.Windows.Data.Binding("Path") });
         list.View = view;
         var pin = new Button { Content = "Pin" };
-        var open = new Button { Content = "Open file" };
+        var open = new Button { Content = "Open File" };
         var folder = new Button { Content = "Open folder" };
         var remove = new Button { Content = "Delete version" };
         var close = new Button { Content = "Close", IsCancel = true, IsDefault = true };

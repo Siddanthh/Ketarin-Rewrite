@@ -93,10 +93,23 @@ public partial class MainWindow
         var maximizeVariables = Toggle(general, "Maximize when opening the variable editor", preferences.MaximizeVariableEditor);
         var cachePages = global ? Toggle(general, "Cache fetched pages", preferences.CacheFetchedPages) : null;
         if (cachePages is not null) cachePages.ToolTip = "Reuse identical GET responses within a job run or variable editor session. Load always fetches a fresh page.";
+        TextBox? profileCache = null;
+        if (global)
+        {
+            general.Children.Add(new Label { Content = "Maximum profiles in memory (0 = no idle background cache)" });
+            profileCache = new TextBox { Text = preferences.MaxCachedProfiles.ToString(), Width = 105,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = "Keep recently used profiles loaded. Running profiles, open editors and unsaved changes are protected." };
+            general.Children.Add(profileCache);
+        }
         var backups = Toggle(general, "Create automatic database backups",
             DownloadOptions.ReadFlag(settings, "CreateDatabaseBackups", fallback: true));
         var rejectHtml = Toggle(general, "Skip HTML responses when downloading packages",
             DownloadOptions.ReadFlag(settings, "AvoidDownloadingNonBinaryFiles", fallback: true));
+        var verifyIntegrity = Toggle(general, "Verify integrity of downloaded files", DownloadOptions.ReadFlag(settings, "VerifyDownloadIntegrity", true));
+        verifyIntegrity.ToolTip = "Compare existing files with their saved SHA-256. Turning this off skips automatic integrity comparisons; explicit source checksums and new download verification still apply.";
+        var protectOutputs = Toggle(general, "Prevent overwriting unrecognized files", DownloadOptions.ReadFlag(settings, "ProtectUnrecognizedOutputs", true));
+        protectOutputs.ToolTip = "When off, a download may replace an existing unrecognized file at its configured destination. Other jobs' files and destination conflicts remain protected.";
         var columns = new XElement(root.Element("CustomColumns") ?? new XElement("CustomColumns"));
         var editColumns = new Button { Content = "Edit custom columns…", HorizontalAlignment = HorizontalAlignment.Left };
         general.Children.Add(editColumns);
@@ -307,6 +320,11 @@ public partial class MainWindow
         var collectScopes = global ? null : variableEditor.ConfigureProfileScopes(variableWorkspace.Root!);
         var variableBody = variableEditor.MountVariables(dialog);
         globals.Content = variableBody;
+        ContextNavigation.Attach(dialog, (direction, origin) =>
+        {
+            if (tabs.SelectedItem == globals && variableEditor.TryNavigateVariables(direction, origin)) return;
+            ContextNavigation.StepTab(tabs, direction);
+        });
         var maximizedForVariables = false;
         void UpdateVariableWindowSize()
         {
@@ -334,7 +352,7 @@ public partial class MainWindow
         var imported = false;
         if (customize is not null)
         {
-            var localControls = new FrameworkElement[] { startup, backups, rejectHtml, editColumns, hooks, commands, commandLayout, workspaceXml, import };
+            var localControls = new FrameworkElement[] { startup, backups, rejectHtml, verifyIntegrity, protectOutputs, editColumns, hooks, commands, commandLayout, workspaceXml, import };
             foreach (var control in new FrameworkElement[] { remember, website, tray, showAdvancedXml, maximizeVariables,
                          hotkeys })
                 control.IsEnabled = false;
@@ -375,6 +393,13 @@ public partial class MainWindow
             var limit = preferences.DownloadLimitKiB;
             if (bandwidth is not null && (!int.TryParse(bandwidth.Text, out limit) || limit < 0 || limit > 10000000))
                 throw new System.IO.InvalidDataException("Download speed limit must be between 0 and 10000000 KiB/s.");
+            var maxProfiles = preferences.MaxCachedProfiles;
+            if (profileCache is not null && (!int.TryParse(profileCache.Text, out maxProfiles) || maxProfiles < 0))
+            {
+                tabs.SelectedIndex = 0;
+                profileCache.Focus();
+                throw new System.IO.InvalidDataException("Maximum profiles in memory must be a non-negative whole number.");
+            }
             var apiTokens = readApiTokens?.Invoke();
             if (collectScopes is not null && !collectScopes()) { tabs.SelectedItem = globals; return; }
             var editedVariables = global ? variableEditor.CollectVariables() : originalVariables;
@@ -449,6 +474,10 @@ public partial class MainWindow
                 settings.SetElementValue("CreateDatabaseBackups", backups.IsChecked == true);
             if (rejectHtml.IsChecked != DownloadOptions.ReadFlag(original, "AvoidDownloadingNonBinaryFiles", fallback: true))
                 settings.SetElementValue("AvoidDownloadingNonBinaryFiles", rejectHtml.IsChecked == true);
+            if (verifyIntegrity.IsChecked != DownloadOptions.ReadFlag(original, "VerifyDownloadIntegrity", true))
+                settings.SetElementValue("VerifyDownloadIntegrity", verifyIntegrity.IsChecked == true);
+            if (protectOutputs.IsChecked != DownloadOptions.ReadFlag(original, "ProtectUnrecognizedOutputs", true))
+                settings.SetElementValue("ProtectUnrecognizedOutputs", protectOutputs.IsChecked == true);
             if (startup.IsChecked != DownloadOptions.UpdateOnStartup(original))
                 settings.SetElementValue("UpdateAtStartup", startup.IsChecked == true);
             var address = proxyAddress.Text.Trim();
@@ -528,6 +557,7 @@ public partial class MainWindow
                 preferences.DownloadLimitKiB = BandwidthLimiter.LimitKiB = limit;
                 preferences.UsePowerShell7 = PowerShellRuntime.Use7 = usePowerShell7?.IsChecked == true;
                 preferences.CacheFetchedPages = JobVariables.CacheFetchedPages = cachePages!.IsChecked == true;
+                preferences.MaxCachedProfiles = maxProfiles;
                 if (schedule is not null) { preferences.Schedule = schedule; ResetSchedule(); }
             }
             WorkspaceDefaults.Attach(backup, GlobalSettings());
@@ -585,7 +615,8 @@ public partial class MainWindow
             dialog.DialogResult = true;
         });
         editingSettings = true;
-        try { dialog.ShowDialog(); } finally { editingSettings = false; }
+        try { dialog.ShowDialog(); }
+        finally { editingSettings = false; UiOwner.TrimProfileSessions(); }
         if (imported)
             _ = Dispatcher.InvokeAsync(() => OpenSettings(global));
     }
@@ -768,3 +799,5 @@ public partial class MainWindow
         dialog.ShowDialog();
     }
 }
+
+

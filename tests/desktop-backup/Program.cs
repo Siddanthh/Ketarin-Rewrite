@@ -146,6 +146,11 @@ internal static class Program
                 VerifyJobTyping(folder);
                 return 0;
             }
+            if (Environment.GetEnvironmentVariable("KETARIN_TEST_RC38") == "1")
+            {
+                Rc38Tests.Run(folder);
+                return 0;
+            }
             if (Environment.GetEnvironmentVariable("KETARIN_TEST_GITHUB_SOURCES") == "1")
             {
                 VerifyGitHubSources();
@@ -154,6 +159,11 @@ internal static class Program
             if (Environment.GetEnvironmentVariable("KETARIN_TEST_PRIORITIZATION") == "1")
             {
                 VerifyPrioritization(folder);
+                return 0;
+            }
+            if (Environment.GetEnvironmentVariable("KETARIN_TEST_PROFILE_CACHE") == "1")
+            {
+                VerifyProfileCache(folder);
                 return 0;
             }
             if (Environment.GetEnvironmentVariable("KETARIN_TEST_PROFILE_NAVIGATION") == "1")
@@ -863,6 +873,109 @@ internal static class Program
         }
     }
 
+    private static void VerifyProfileCache(string folder)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(MainWindow);
+        var storage = Assembly.Load("Ketarin.Core").GetType("BackupFile")!;
+        var save = storage.GetMethod("Save", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var window = new MainWindow { ShowActivated = false, ShowInTaskbar = false, Left = -20000, Top = -20000,
+            WindowStartupLocation = WindowStartupLocation.Manual };
+        object? Get(MainWindow session, string name) => type.GetField(name, flags)!.GetValue(session);
+        object? Invoke(MainWindow session, string name, params object?[] args) => type.GetMethod(name, flags)!.Invoke(session, args);
+        var workers = (System.Collections.IDictionary)Get(window, "dashboardWorkers")!;
+        var profiles = (System.Collections.IDictionary)Get(window, "profileRows")!;
+        var paths = (HashSet<string>)Get(window, "profilePaths")!;
+        var prefs = Get(window, "preferences")!;
+        var limit = prefs.GetType().GetProperty("MaxCachedProfiles")!;
+        var sharedId = Guid.NewGuid(); // Same job GUID in different profiles must not share status.
+        string Make(int index)
+        {
+            var path = Path.Combine(folder, $"cache-{index}.db");
+            var doc = new XDocument(new XElement("Jobs", new XElement("ApplicationJob", new XAttribute("Guid", sharedId),
+                new XElement("Name", "Shared ID")), new XElement("ApplicationJob", new XAttribute("Guid", Guid.NewGuid()),
+                new XElement("Name", "Pending size"))));
+            save.Invoke(null, [doc, path, null]);
+            paths.Add(path);
+            return path;
+        }
+        void Drain()
+        {
+            var frame = new DispatcherFrame();
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
+            Dispatcher.PushFrame(frame);
+            window.UpdateLayout();
+        }
+        MainWindow Navigate(string path)
+        {
+            Invoke(window, "OpenProfileRow", new Button { Tag = profiles[path] }, new RoutedEventArgs(Button.ClickEvent));
+            Drain();
+            return (MainWindow?)Get(window, "displayedSession") ?? window;
+        }
+        void Back() { Invoke(window, "ShowDashboard"); Drain(); }
+        object Row(MainWindow session, string name) => ((DataGrid)Get(session,"Jobs")!).Items.Cast<object>()
+            .Single(row => Equals(row.GetType().GetProperty("Name")!.GetValue(row), name));
+        string Result(object row) => (string)row.GetType().GetProperty("Result")!.GetValue(row)!;
+        void Report(object row, string result) => row.GetType().GetMethod("Report")!.Invoke(row, [result, null]);
+        try
+        {
+            ((DispatcherTimer)Get(window, "scheduleTimer")!).Stop();
+            paths.Clear();
+            var files = Enumerable.Range(0, 7).Select(Make).ToArray();
+            Invoke(window,"RefreshProfiles");
+            if (!Equals(limit.GetValue(prefs),5) || workers.Count != 0) throw new Exception("Cache is not lazy or does not default to five.");
+            window.Show();
+            Navigate(files[0]); Back(); // Main loaded profile occupies one cache slot.
+            var first = Navigate(files[1]);
+            var downloaded = Row(first,"Shared ID");
+            var pending = Row(first,"Pending size");
+            Report(downloaded,"Downloaded update");
+            pending.GetType().GetMethod("ReportRemoteSize", flags)!.Invoke(pending,[1048576L]);
+            Report(pending,"Update available");
+            Back();
+            if (!ReferenceEquals(first,Navigate(files[1])) || !ReferenceEquals(downloaded,Row(first,"Shared ID")))
+                throw new Exception("Cache did not retain the original profile and rows.");
+            Back();
+            for (var i=2;i<=4;i++)
+            {
+                var another=Navigate(files[i]);
+                if (Result(Row(another,"Shared ID")) != "") throw new Exception("Status leaked between profiles sharing a GUID.");
+                Back();
+            }
+            // Touch the first profile to make file 2 the least recently used.
+            Navigate(files[1]); Back(); Navigate(files[5]); Back();
+            if (workers.Count != 4 || workers.Contains(files[2]) || !workers.Contains(files[1]))
+                throw new Exception("Default limit or LRU order is incorrect.");
+            // Force eviction, and preserve the result snapshots on reopening.
+            limit.SetValue(prefs,0); Invoke(window,"TrimProfileSessions");
+            if (workers.Count != 0) throw new Exception("Reducing the limit failed to release idle sessions.");
+            var restored=Navigate(files[1]);
+            var restoredRow=Row(restored,"Shared ID");
+            var restoredPending=Row(restored,"Pending size");
+            if (ReferenceEquals(first,restored) || Result(restoredRow) != "Downloaded update"
+                || !Equals(restoredRow.GetType().GetProperty("DownloadedUpdate",flags)!.GetValue(restoredRow),true)
+                || Result(restoredPending) != "Update available"
+                || !Equals(restoredPending.GetType().GetProperty("ProgressLabel")!.GetValue(restoredPending),"1 MB"))
+                throw new Exception("Eviction lost completed or pending result details.");
+            Invoke(window,"TrimProfileSessions");
+            if (workers.Count != 1) throw new Exception("Visible profile was evicted.");
+            // A hidden active run and a pending local change both exceed a zero limit safely.
+            type.GetField("dashboardBatchInProgress",flags)!.SetValue(restored,true); Back();
+            if (!workers.Contains(files[1])) throw new Exception("Active hidden profile was evicted.");
+            type.GetField("dashboardBatchInProgress",flags)!.SetValue(restored,false);
+            type.GetField("dirty",flags)!.SetValue(restored,true); Invoke(window,"TrimProfileSessions");
+            if (!workers.Contains(files[1])) throw new Exception("Dirty hidden profile was evicted.");
+            type.GetField("dirty",flags)!.SetValue(restored,false); Invoke(window,"TrimProfileSessions");
+            if (workers.Count != 0) throw new Exception("Idle profile did not release after work completed.");
+            // Verify preference persistence without modifying a real user's preferences.
+            limit.SetValue(prefs,3); prefs.GetType().GetMethod("Save",flags)!.Invoke(prefs,null);
+            var loaded=prefs.GetType().GetMethod("Load",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,null)!;
+            if (!Equals(limit.GetValue(loaded),3)) throw new Exception("Cache limit was not saved.");
+            Console.WriteLine("PASS: lazy default profile cache, LRU eviction, zero-limit mode, protected sessions, preference persistence and profile-isolated restored results.");
+        }
+        finally { window.Close(); }
+    }
+
     private static void VerifyProfileNavigation(string folder)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -872,7 +985,7 @@ internal static class Program
         var storage = Assembly.Load("Ketarin.Core").GetType("BackupFile")!;
         var save = storage.GetMethod("Save", BindingFlags.Static | BindingFlags.NonPublic)!;
         var open = storage.GetMethod("Open", BindingFlags.Static | BindingFlags.NonPublic)!;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
         var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
@@ -969,6 +1082,10 @@ internal static class Program
             var first = Make("first"); var second = Make("second"); var third = Make("third"); var untouched = Make("untouched");
             Invoke(window, "RefreshProfiles");
             if (workers.Count != 0 || Get(window, "backupPath") is not null) throw new Exception("Profiles loaded eagerly.");
+            var prefs = Get(window, "preferences")!;
+            var cacheLimit = prefs.GetType().GetProperty("MaxCachedProfiles")!;
+            if (!Equals(cacheLimit.GetValue(prefs), 5)) throw new Exception("Profile cache must default to five.");
+            cacheLimit.SetValue(prefs, 0); // First exercise immediate eviction, concurrent runs and cancellation.
             window.Show();
             Navigate(first);
             var originalFirst = Get(window, "backup");
@@ -1038,11 +1155,41 @@ internal static class Program
                 !persisted.Root!.Elements("ApplicationJob").Any(j => (string?)j.Element("Name") == "edited while downloading") ||
                 !log.Text.Contains("Downloaded"))
                 throw new Exception("Download, edit, or live log was lost after switching.");
+            var downloaded = grid.Items.Cast<object>().Single(row => Equals(row.GetType().GetProperty("Name")!.GetValue(row), "second"));
+            string Result(object row) => (string)row.GetType().GetProperty("Result")!.GetValue(row)!;
+            if (Result(downloaded) != "Downloaded update") throw new Exception("Expected completed download status.");
+            cacheLimit.SetValue(prefs, 5);
             Back(background);
-            if (workers.Count != 0) throw new Exception("Finished session was not released.");
+            if (!ReferenceEquals(workers[second], background)) throw new Exception("Finished profile was not cached.");
             Navigate(second);
-            if (!((XDocument)Get(window, "backup")!).Root!.Elements("ApplicationJob").Any(j => (string?)j.Element("Name") == "edited while downloading"))
-                throw new Exception("Reopened profile lost its saved change.");
+            if (!ReferenceEquals(Get(window, "displayedSession"), background) || !grid.Items.Contains(downloaded) || Result(downloaded) != "Downloaded update")
+                throw new Exception("Cached profile lost its view or download result.");
+            Back(background);
+            // Count the pinned main profile plus four background profiles at the default limit.
+            var extra = new[] { third, untouched, Make("extra-a"), Make("extra-b") };
+            Invoke(window, "RefreshProfiles");
+            foreach (var path in extra)
+            {
+                Navigate(path);
+                Back((MainWindow)workers[path]!);
+            }
+            if (workers.Count != 4 || workers.Contains(second) || extra.Any(path => !workers.Contains(path)))
+                throw new Exception("Default cache did not evict the least recently used profile.");
+            Navigate(second);
+            var reopened = (MainWindow)workers[second]!;
+            if (ReferenceEquals(reopened, background) || workers.Count != 4 || workers.Contains(third))
+                throw new Exception("Cache did not replace the oldest idle session on reopening.");
+            var restoredGrid = Control<DataGrid>(reopened, "Jobs");
+            var restored = restoredGrid.Items.Cast<object>().Single(row => Equals(row.GetType().GetProperty("Name")!.GetValue(row), "second"));
+            if (Result(restored) != "Downloaded update" || !Equals(restored.GetType().GetProperty("DownloadedUpdate", flags)!.GetValue(restored), true)
+                || !((XDocument)Get(reopened, "backup")!).Root!.Elements("ApplicationJob").Any(j => (string?)j.Element("Name") == "edited while downloading"))
+                throw new Exception("Evicted profile lost its saved change or lightweight download result.");
+            // Lowering the limit trims idle sessions immediately without closing the visible profile.
+            cacheLimit.SetValue(prefs, 0);
+            Invoke(window, "TrimProfileSessions");
+            if (workers.Count != 1 || !ReferenceEquals(workers[second], reopened)) throw new Exception("Visible session was evicted by a lower cache limit.");
+            Back(reopened);
+            if (workers.Count != 0) throw new Exception("Zero cache did not release the last idle background session.");
             // Simulate an independent process saving a newer SQLite snapshot.
             // A failed autosave must never evict the pending in-memory document.
             var pending = (MainWindow)Invoke(window, "GetProfileSession", profiles[third])!;
@@ -1058,7 +1205,7 @@ internal static class Program
             // Explicitly discard the synthetic conflicting draft so the test can close without a dialog.
             type.GetField("dirty", flags)!.SetValue(pending, false);
             Invoke(window, "ReleaseIdleSession", pending);
-            Console.WriteLine("PASS: live profile switching in one window, idle eviction, independent cancellation, persistent edits, download completion and conflicting-save protection.");
+            Console.WriteLine("PASS: live profile switching, configurable bounded LRU cache, retained results after eviction, independent cancellation, persistent edits and conflicting-save protection.");
         }
         finally
         {
@@ -1137,6 +1284,7 @@ internal static class Program
         var profiles = (System.Collections.IDictionary)Get("profileRows")!;
         var paths = (HashSet<string>)Get("profilePaths")!;
         var preferences = Get("preferences")!;
+        preferences.GetType().GetProperty("MaxCachedProfiles")!.SetValue(preferences, 0);
         var scheduleType = typeof(MainWindow).Assembly.GetType("Ketarin.Desktop.SchedulePreferences")!;
         var profileType = type.GetNestedType("Profile", BindingFlags.NonPublic)!;
         var workerMethod = type.GetMethod("RunDashboardProfileAsync", flags, null, [profileType, typeof(bool)], null)!;

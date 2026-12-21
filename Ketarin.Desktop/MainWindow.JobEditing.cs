@@ -28,7 +28,45 @@ public partial class MainWindow
         };
         editor.ConfigureViewPreferences(preferences, () => SavePreferences());
         DialogLayout.RememberSize(editor, "JobEditor");
+        KeepJobEditorOwnerVisible(editor);
         return editor;
+    }
+
+    private void KeepJobEditorOwnerVisible(JobEditor editor)
+    {
+        var owner = UiOwner;
+        WindowState? returnState = null;
+        editor.Closing += (_, _) =>
+        {
+            // Only return focus after closing an active editor while its owner
+            // is visible. Do not undo a deliberate minimize or tray hide.
+            returnState = editor.IsActive && owner.IsVisible && owner.WindowState != WindowState.Minimized
+                ? owner.WindowState : null;
+        };
+        editor.Closed += (_, _) =>
+        {
+            if (returnState is not { } state || owner.windowClosingAccepted)
+                return;
+            _ = owner.Dispatcher.InvokeAsync(() => owner.RestoreJobEditorOwner(state),
+                System.Windows.Threading.DispatcherPriority.Background);
+        };
+    }
+
+    private void RestoreJobEditorOwner(WindowState state)
+    {
+        if (windowClosingAccepted || Dispatcher.HasShutdownStarted || !IsLoaded
+            || OwnedWindows.OfType<Window>().Any(window => window.IsActive))
+            return;
+        // WPF/Windows can transfer activation away from an owned modeless
+        // window's owner as the editor's native window is destroyed.
+        if (WindowState == WindowState.Minimized)
+        {
+            if (!IsVisible && trayIcon is not { Visible: true }) return;
+            if (!IsVisible) Show();
+            WindowState = state;
+        }
+        if (IsVisible && !IsActive)
+            Activate();
     }
 
     private void AddJob(object sender, RoutedEventArgs e)
@@ -174,18 +212,18 @@ public partial class MainWindow
             return;
         var selection = Jobs.SelectedItems.Cast<JobRow>().ToArray();
         var recycle = new CheckBox { Content = "Also move downloaded files to the Recycle Bin", Margin = new Thickness(0, 12, 0, 8) };
-        var remove = new Button { Content = "Remove jobs", IsDefault = true };
+        var remove = new Button { Content = "Delete", IsDefault = true };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(remove);
         buttons.Children.Add(cancel);
         var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock { Text = $"Remove {selection.Length} selected job(s) from this workspace?" });
+        panel.Children.Add(new TextBlock { Text = $"Delete {selection.Length} selected job(s) from this workspace?" });
         panel.Children.Add(recycle);
         panel.Children.Add(buttons);
         var dialog = new Window
         {
-            Owner = UiOwner, Title = "Remove jobs", Content = panel, SizeToContent = SizeToContent.WidthAndHeight,
+            Owner = UiOwner, Title = "Delete jobs", Content = panel, SizeToContent = SizeToContent.WidthAndHeight,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
         };
         remove.Click += (_, _) => dialog.DialogResult = true;
@@ -200,7 +238,7 @@ public partial class MainWindow
         foreach (var row in selection)
             row.Xml.Remove();
         SetDirty();
-        RefreshJobs();
+        RemoveJobRows(selection);
         if (downloads.Length > 0 && (!dirty || backupPath is null))
             TryAction(() =>
             {
@@ -242,6 +280,7 @@ public partial class MainWindow
     private void AuditBackup(object sender, RoutedEventArgs e)
     {
         ActivityPanel.IsExpanded = true;
-        BackupAudit.Run(JobElements, WriteLog);
+        BackupAudit.Run(JobElements, WriteLog, RunDownloadHooks);
     }
 }
+

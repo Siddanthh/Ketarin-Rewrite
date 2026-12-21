@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private XDocument backup = new(new XElement("Jobs"));
     private string? backupPath;
     private bool dirty;
+    private bool windowClosingAccepted;
     private readonly HashSet<string> profilePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<XElement, JobEditor> jobEditors = [];
 
@@ -40,6 +41,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => StopLiveCustomColumns();
         if (dashboardHost is not null)
             return;
+        PreviewMouseDown += ProfileNavigationMouseDown;
         GitHubReleaseSource.Tokens = GitHubTokens;
         SourceInitialized += RestoreWindowPlacement;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -127,6 +129,7 @@ public partial class MainWindow : Window
             CaptureWindowPlacement();
             CaptureColumnLayout();
             SavePreferences();
+            windowClosingAccepted = true;
         }
     }
 
@@ -148,3 +151,4 @@ public partial class MainWindow : Window
         or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or TimeoutException
         or Win32Exception or ArgumentException or System.Runtime.InteropServices.ExternalException;
 }
+

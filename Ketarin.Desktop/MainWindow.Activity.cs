@@ -62,6 +62,7 @@ public partial class MainWindow
         var snapshot = errors.ToArray();
         copy.Click += (_, _) => TryAction(() => Clipboard.SetText(string.Join(Environment.NewLine,
             snapshot.Select(error => $"{error.Application}\t{error.Message}"))));
+        DataGrid? errorTable = null;
         if (snapshot.Length == 0)
             panel.Children.Add(new TextBlock { Text = "No errors from the last operation." });
         else
@@ -77,6 +78,7 @@ public partial class MainWindow
                     Setters = { new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap) },
                 } });
             panel.Children.Add(table);
+            errorTable = table;
         }
         var dialog = new Window
         {
@@ -86,6 +88,10 @@ public partial class MainWindow
             MinWidth = 360, MinHeight = 220, Background = Background, Foreground = Foreground,
         };
         DialogLayout.RememberSize(dialog, "OperationErrors");
+        ContextNavigation.Attach(dialog, (direction, _) =>
+        {
+            if (errorTable is not null) ContextNavigation.StepSelection(errorTable, direction);
+        });
         close.Click += (_, _) => dialog.Close();
         dialog.InputBindings.Add(new KeyBinding(ApplicationCommands.Close, Key.Escape, ModifierKeys.None));
         dialog.CommandBindings.Add(new CommandBinding(ApplicationCommands.Close, (_, _) => dialog.Close()));
@@ -145,3 +151,4 @@ public partial class MainWindow
 
     private void ClearLog(object sender, RoutedEventArgs e) => Log.Clear();
 }
+

@@ -270,9 +270,23 @@ public partial class MainWindow
 
     private void OpenDownloadedFile(object sender, RoutedEventArgs e)
     {
-        if (Selected is { } row)
+        var candidates = OpenFileCandidates(SelectedJobsInSortOrder());
+        if (candidates.Length == 0)
+        {
+            Status.Text = "No downloaded files are available";
+            return;
+        }
+        if (candidates.Length > 5 && MessageBox.Show(UiOwner, $"Open {candidates.Length} downloaded files?",
+                "Open File", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        foreach (var row in candidates)
             OpenDownloadedFileFor(row);
     }
+
+    private static JobRow[] OpenFileCandidates(IEnumerable<JobRow> rows)
+        => rows.Where(row => !row.IsDownloading && File.Exists(BackupFile.PreviousPath(row.Xml)))
+            .DistinctBy(row => Path.GetFullPath(BackupFile.PreviousPath(row.Xml)!), StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     private void OpenDownloadedFileFor(JobRow row)
     {

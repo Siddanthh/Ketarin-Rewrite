@@ -98,6 +98,22 @@ if (OperatingSystem.IsWindows())
             }
             File.Delete(archive);
         }
+        using (var zip = System.IO.Compression.ZipFile.Open(archive, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            foreach (var name in new[] { "ffmpeg/bin/avcodec-62.dll", "ffmpeg/bin/AVUTIL-60.DLL", "ffmpeg/bin/ffmpeg.exe",
+                "ffmpeg/bin/avcodec-helper.dll", "ffmpeg/doc/readme.txt" })
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(name);
+            }
+        }
+        await ArchiveSetup.ExtractAsync(archive, target, "avcodec-*.dll;avutil-*.dll;ffmpeg.exe", "avcodec-helper.dll", true, true, false,
+            new System.Xml.Linq.XElement("ApplicationJob"), default, _ => { });
+        if (!File.Exists(Path.Combine(target, "avcodec-62.dll")) || !File.Exists(Path.Combine(target, "AVUTIL-60.DLL"))
+            || !File.Exists(Path.Combine(target, "ffmpeg.exe")) || File.Exists(Path.Combine(target, "avcodec-helper.dll"))
+            || File.Exists(Path.Combine(target, "readme.txt")))
+            throw new Exception("Wildcard archive inclusion, exclusion or flattening failed.");
+        Console.WriteLine("PASS: archive filename wildcards, semicolon patterns, case-insensitive matches, exclusion and flattening.");
     }
     finally { Directory.Delete(folder, true); }
 }
@@ -218,6 +234,8 @@ Console.WriteLine("PASS: per-job planning cancellation leaves the batch running.
 }
 Console.WriteLine("PASS: duplicate metadata isolation, unused-variable review, disabled setup steps and descriptions.");
 WorkspaceArchitectureTests.Run();
+await GitHubRepositorySourceTests.Run();
+await GitHubReleaseChannelTests.Run();
 await SecurityAuditTests.RunAsync();
 
 // Structured progress callbacks preserve the flat profile / CLI log and isolate steps.
@@ -447,3 +465,5 @@ sealed class RedirectFixture : HttpMessageHandler
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { RequestMessage = request });
     }
 }
+
+

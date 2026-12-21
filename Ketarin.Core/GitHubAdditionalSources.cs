@@ -56,6 +56,55 @@ internal static partial class GitHubAdditionalSources
         return new Uri($"https://raw.githubusercontent.com/{repository}/{encodedRef}/{string.Join('/', path.Select(Uri.EscapeDataString))}");
     }
 
+    internal static async Task<(GitHubReleaseSource.Asset Asset, DownloadChecksum Checksum)?> FindRepositoryFileAsync(
+        HttpClient client, XElement source, CancellationToken token, Action<string>? log = null)
+    {
+        var raw = RepositoryFile(source);
+        var repository = Repository(source);
+        var reference = ((string?)source.Element("Ref"))?.Trim();
+        var path = ((string)source.Element("Path")!).Trim().Split('/');
+        var encodedPath = string.Join('/', path.Select(Uri.EscapeDataString));
+        var query = string.IsNullOrEmpty(reference) ? "" : "?ref=" + Uri.EscapeDataString(reference);
+        var endpoint = new Uri($"https://api.github.com/repos/{repository}/contents/{encodedPath}{query}");
+        foreach (var key in GitHubReleaseSource.Tokens().Where(key => key.Length > 0).Append(""))
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                request.Headers.Accept.ParseAdd("application/vnd.github.object+json");
+                if (key.Length > 0) request.Headers.Authorization = new("Bearer", key);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (!response.IsSuccessStatusCode) continue;
+                await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, timeout.Token);
+                using var doc = ReadJson(await response.Content.ReadAsByteArrayAsync(timeout.Token));
+                var item = doc.RootElement;
+                if (item.ValueKind != JsonValueKind.Object || Text(item, "type") != "file"
+                    || Text(item, "sha") is not { } sha || !Regex.IsMatch(sha, @"\A[0-9a-fA-F]{40}\z")
+                    || !item.TryGetProperty("size", out var sizeField) || !sizeField.TryGetInt64(out var size) || size <= 0)
+                    break;
+                // LFS may return the pointer's Git blob rather than the bytes
+                // served by the raw URL. Preserve normal raw download handling.
+                if (size <= 1024 && Text(item, "encoding") == "base64" && Text(item, "content") is { } content
+                    && System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(content)).StartsWith("version https://git-lfs.github.com/spec/v1", StringComparison.Ordinal))
+                    break;
+                sha = sha.ToLowerInvariant();
+                log?.Invoke($"GitHub repository file resolved blob {sha}.");
+                return (new GitHubReleaseSource.Asset(raw, size, null, $"file:{repository}:{encodedPath}:{sha}", null, sha, path[^1]),
+                    new DownloadChecksum(DownloadChecksum.GitBlobSha1, sha));
+            }
+            catch (Exception error) when (!token.IsCancellationRequested && error is
+                (HttpRequestException or OperationCanceledException or IOException or JsonException or InvalidDataException or FormatException or InvalidOperationException))
+            {
+                break;
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        log?.Invoke("GitHub repository file hash unavailable; using normal HTTP metadata.");
+        return null;
+    }
+
     private static string EscapeRef(string reference)
     {
         if (reference.Split('/').Any(part => part.Length == 0 || part is "." or "..")

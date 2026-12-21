@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.0.0-rc.46
+
+- Contextual mouse navigation for settings, variables, Find matches, asset dropdowns and operation errors.
+
+## 1.0.0-rc.45
+
+- Block profile mouse and browser-key navigation while another Ketarin window is open.
+- Use mouse Back and Forward to switch visible tabs in the current job editor.
+
+## 1.0.0-rc.44
+
+- Run multiple selected setup instructions in list order from the job editor.
+- Remove the duplicate job Commands setup entry.
+- Convert 7-Zip explicit overwrite commands and quoted AppData output paths; retain instruction metadata.
+
+## 1.0.0-rc.43
+
+- Add Run setup instructions to the job Commands menu.
+- Show Bulk edit only when multiple jobs are selected.
+
+## 1.0.0-rc.42
+
+- Align profile row controls and hide empty progress bars.
+- Support mouse Back and Forward navigation across profiles.
+- Add global and profile settings for automatic integrity checks and overwrite protection.
+
+## 1.0.0-rc.41
+
+- Repair locally modified downloads when saved job ownership and destination match.
+- Suppress the script hook audit warning when hooks are enabled for the workspace.
+
+## 1.0.0-rc.40
+
+- Place Specific tag last in the GitHub release selector.
+- Keep asset filename editing independent of the dropdown search; do not reopen the popup on edits.
+- Compare GitHub repository files against their Git blob hash when available, falling back to HTTP metadata.
+
+## 1.0.0-rc.39
+
+- Place the caret at the clicked position in editable asset filename fields rather than selecting the entire filename.
+- Audit version-specific asset filenames on automatically tracked releases and suggest wildcard patterns for review.
+
+## 1.0.0-rc.38
+
+- Preserve download status when installing applications; report setup results separately.
+- Open multiple downloaded files, with confirmation when opening more than five.
+- Simplify job menu labels and preserve list position when deleting jobs.
+- Follow the latest GitHub prerelease or latest release including prereleases.
+- Ignore inactive fixed download URLs in workspace audits.
+- Return focus to the main window when closing an active job editor.
+
+## 1.0.0-rc.37
+
+- Keep recently used profiles in memory with a configurable limit (default 5), preserving their view and job results. Retain lightweight job results when an idle profile is evicted; never evict active or unsaved sessions.
+- Simplify GitHub release drafts: attach only the Windows ZIP and its checksum, use the version changelog, and preserve existing releases.
+
 ## 1.0.0-rc.36
 
 - Report the WebView2 download interruption reason and preserve the original failure or cancellation when its native download object has already been disposed. Check the initial download state as well as subsequent changes.
@@ -201,5 +257,12 @@
 - Fixed disabled single-job silent update behavior.
 
 Known limitations: FileHippo and the legacy online job catalog are not supported. Browser verification may require user interaction. Compatibility with arbitrary legacy scripts and sites is not guaranteed.
+
+
+
+
+
+
+
 
 

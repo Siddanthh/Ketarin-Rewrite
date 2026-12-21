@@ -41,7 +41,6 @@ public partial class MainWindow
 
     private void ReportMissingInstructions(JobRow row, Action<string>? log = null)
     {
-        row.Report("No setup instructions");
         (log ?? WriteLog)($"{row.Name}: No setup instructions.");
     }
 
@@ -71,7 +70,6 @@ public partial class MainWindow
         catch (Exception error) when (IsExpected(error) && !token.IsCancellationRequested)
         {
             setup.Failed++;
-            row.Report("Setup failed");
             RecordOperationError(row.Xml, error.Message);
             var message = $"{row.Name}: {error.Message}";
             if (progress is null) log(message); else progress.WriteFailure(row, message);
@@ -84,7 +82,6 @@ public partial class MainWindow
         var package = selectedPackage ?? DownloadVersions.Available(row.Xml).FirstOrDefault()?.Path ?? BackupFile.PreviousPath(row.Xml);
         if (!File.Exists(package))
         {
-            row.Report("Setup package missing");
             log(string.IsNullOrWhiteSpace(package)
                 ? $"{row.Name}: No downloaded setup package is recorded."
                 : $"{row.Name}: Setup package missing at {package}");
@@ -103,7 +100,7 @@ public partial class MainWindow
         await SetupPlan.ExecuteAsync(plan, token, WriteLog,
             beginStep: progress is null ? null : summary => progress.BeginStep(row, summary));
         SaveOperationCheckpoint();
-        row.Report("Setup complete");
+        WriteLog($"{row.Name}: Setup complete.");
     }
 
     private async Task<string> InstallRowsAsync(IEnumerable<JobRow> rows, CancellationToken token, bool confirmed = false)
@@ -144,7 +141,6 @@ public partial class MainWindow
             catch (Exception error) when (IsExpected(error) && !token.IsCancellationRequested)
             {
                 failed++;
-                row.Report("Setup preview failed");
                 RecordOperationError(row.Xml, error.Message);
                 WriteLog($"{row.Name}: {error.Message}");
             }

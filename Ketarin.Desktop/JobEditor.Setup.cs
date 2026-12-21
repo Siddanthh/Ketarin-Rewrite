@@ -100,7 +100,8 @@ public partial class JobEditor
 
     private void EditSetupRowDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || e.OriginalSource is not DependencyObject source
+        if (Keyboard.Modifiers != ModifierKeys.None || SetupList.SelectedItems.Count != 1
+            || e.ChangedButton != MouseButton.Left || e.OriginalSource is not DependencyObject source
             || ItemsControl.ContainerFromElement(SetupList, source) is not ListBoxItem)
             return;
         for (var element = source; element is not null && element is not ListBoxItem;
@@ -132,12 +133,36 @@ public partial class JobEditor
     private void SelectSetupContextRow(object sender, MouseButtonEventArgs e)
     {
         var row = SetupRowAt(e.OriginalSource as DependencyObject);
-        if (row >= 0) SetupList.SelectedIndex = row;
+        if (row < 0) return;
+        SelectSetupRowForContext(row);
+        // The ListBoxItem right-button handler must not collapse a multi-selection.
+        e.Handled = true;
+    }
+
+    private void SelectSetupRowForContext(int row)
+    {
+        if (row < 0 || row >= SetupList.Items.Count || SetupList.SelectedItems.Contains(SetupList.Items[row])) return;
+        SetupList.UnselectAll();
+        SetupList.SelectedIndex = row;
+    }
+
+    private int[] SelectedSetupIndices() => SetupList.SelectedItems.OfType<SetupRow>()
+        .Select(row => row.Index).Distinct().Order().ToArray();
+
+    // Work on the preview only. Explicitly selected disabled steps may be
+    // run manually, as for the original single-step command.
+    private static void SelectSetupPreviewSteps(XElement preview, IReadOnlyCollection<int> indices)
+    {
+        var steps = preview.Element("SetupInstructions")?.Elements("SetupInstruction").ToArray() ?? [];
+        for (var i = 0; i < steps.Length; i++)
+            if (indices.Contains(i)) steps[i].Element("Enabled")?.Remove();
+            else steps[i].Remove();
     }
 
     private void SetupDragStart(object sender, MouseButtonEventArgs e)
     {
         setupDragIndex = -1;
+        if (Keyboard.Modifiers != ModifierKeys.None || SetupList.SelectedItems.Count > 1) return;
         if (e.OriginalSource is not DependencyObject source) return;
         for (var element = source; element is not null && element is not ListBoxItem;
             element = System.Windows.Media.VisualTreeHelper.GetParent(element))
@@ -170,15 +195,21 @@ public partial class JobEditor
         if (sender is not ContextMenu menu) return;
         var index = SetupList.SelectedIndex;
         var steps = SetupSteps;
-        var selected = index >= 0 && index < steps.Length;
+        var count = SetupList.SelectedItems.Count;
+        var selected = count == 1 && index >= 0 && index < steps.Length;
         foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            if (Equals(item.Tag, "Run"))
+                item.Header = count > 1 ? "Run selected steps..." : "Run selected step...";
             item.IsEnabled = (item.Tag as string) switch
             {
                 "Up" => selected && index > 0,
                 "Down" => selected && index + 1 < steps.Length,
                 "Selection" => selected,
+                "Run" => count > 0,
                 _ => true,
             };
+        }
     }
 
     private void DuplicateSetupStep(object sender, RoutedEventArgs e)
@@ -210,7 +241,7 @@ public partial class JobEditor
             e.Handled = true;
             return;
         }
-        if (index < 0) return;
+        if (index < 0 || SetupList.SelectedItems.Count != 1) return;
         RoutedEventHandler? action = (e.Key, Keyboard.Modifiers) switch
         {
             (Key.Enter, ModifierKeys.None) => EditSetupStep,
@@ -219,7 +250,6 @@ public partial class JobEditor
             (Key.Up, ModifierKeys.Control) => MoveSetupUp,
             (Key.Down, ModifierKeys.Control) => MoveSetupDown,
             (Key.D, ModifierKeys.Control) => DuplicateSetupStep,
-            (Key.Space, ModifierKeys.Control) => ToggleSelectedSetupStep,
             _ => null
         };
         if (action is null) return;
@@ -263,18 +293,21 @@ public partial class JobEditor
 
     private void RunSelectedSetupStep(object sender, RoutedEventArgs e)
     {
-        var index = SetupList.SelectedIndex;
-        if (index < 0 || index >= SetupSteps.Length) return;
-        if (MessageBox.Show(this, "Run only this setup instruction using the saved package? This performs the actual operation, including any file or system changes. Other steps will not run.", "Run setup instruction", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var indices = SelectedSetupIndices();
+        if (indices.Length == 0) return;
+        var selectedDisabled = indices.Count(index => !SetupPlan.IsEnabled(SetupSteps[index]));
+        var title = indices.Length == 1 ? "Run setup instruction" : "Run setup instructions";
+        var disabledNotice = selectedDisabled > 0 ? $" This includes {selectedDisabled} manually selected disabled instruction(s)." : "";
+        if (MessageBox.Show(this, $"Run only the {indices.Length} selected setup instruction(s) in list order using the saved package? This performs actual file or system changes. Other steps will not run.{disabledNotice}", title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         UpdateFields();
         var preview = CreatePreviewJob(new XElement(Job));
-        var instruction = preview.Element("SetupInstructions")!.Elements("SetupInstruction").ElementAt(index);
+        SelectSetupPreviewSteps(preview, indices);
         using var cancellation = new CancellationTokenSource();
         var output = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var close = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Right };
         var layout = new DockPanel { Margin = new Thickness(12) };
         DockPanel.SetDock(close, Dock.Bottom); layout.Children.Add(close); layout.Children.Add(output);
-        var dialog = new Window { Owner = this, Title = "Run setup instruction", Content = layout, Width = 600, Height = 350,
+        var dialog = new Window { Owner = this, Title = title, Content = layout, Width = 600, Height = 350,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
         DialogLayout.RememberSize(dialog, "SetupOutput");
         bool finished = false;
@@ -285,12 +318,12 @@ public partial class JobEditor
         {
             try
             {
-                var plan = await SetupPlan.BuildAsync(preview, null, cancellation.Token, Log, instruction: instruction, resolveAtExecution: true);
+                var plan = await SetupPlan.BuildAsync(preview, null, cancellation.Token, Log, resolveAtExecution: true);
                 await SetupPlan.ExecuteAsync(plan, cancellation.Token, Log);
-                Log("Instruction completed.");
+                Log(indices.Length == 1 ? "Instruction completed." : "Selected instructions completed.");
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { Log("Canceled."); }
-            catch (Exception error) { Log("Instruction failed: " + error.Message); }
+            catch (Exception error) { Log("Setup stopped: " + error.Message); }
             finally { finished = true; close.IsEnabled = true; close.Content = "Close"; }
         };
         dialog.ShowDialog();
@@ -536,4 +569,6 @@ public partial class JobEditor
         }
     }
 }
+
+
 

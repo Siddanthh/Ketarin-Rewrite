@@ -59,8 +59,10 @@
                                     <StackPanel x:Name="GitHubReleaseFields">
                                     <Label Content="Release" Target="{Binding ElementName=GitHubChannel}"/>
                                     <ComboBox x:Name="GitHubChannel" SelectionChanged="GitHubChannelChanged">
-                                        <ComboBoxItem x:Name="LatestRepositoryRelease" Content="Latest stable release"/>
-                                        <ComboBoxItem Content="Specific tag (including nightly)"/>
+                                        <ComboBoxItem x:Name="LatestRepositoryRelease" Tag="Stable" Content="Latest stable release"/>
+                                        <ComboBoxItem x:Name="LatestPrerelease" Tag="Prerelease" Content="Latest prerelease"/>
+                                        <ComboBoxItem x:Name="LatestAnyRelease" Tag="Any" Content="Latest release (including prereleases)"/>
+                                        <ComboBoxItem Tag="Specific" Content="Specific tag (including nightly)"/>
                                     </ComboBox>
                                     <TextBox x:Name="GitHubTag" TextChanged="GitHubTagChanged" Margin="0,6,0,0" AutomationProperties.Name="Release tag"/>
                                     <Label Content="Asset filename or pattern" Target="{Binding ElementName=GitHubAsset}" />
@@ -512,7 +514,7 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <ListBox x:Name="SetupList" Background="{DynamicResource Surface}" Foreground="{DynamicResource Text}"
+                    <ListBox x:Name="SetupList" SelectionMode="Extended" Background="{DynamicResource Surface}" Foreground="{DynamicResource Text}"
                              BorderBrush="{DynamicResource Line}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.ScrollUnit="Pixel"
                              MouseDoubleClick="EditSetupRowDoubleClick" PreviewKeyDown="SetupListKeyDown" PreviewMouseRightButtonDown="SelectSetupContextRow" AllowDrop="True" PreviewMouseLeftButtonDown="SetupDragStart" PreviewMouseMove="SetupDragMove" DragOver="SetupDragOver" DragLeave="SetupDragLeave" Drop="SetupDrop">
@@ -521,12 +523,12 @@
                                 <MenuItem Header="Edit instruction..." Click="EditSetupStep" InputGestureText="Enter" Tag="Selection"/>
                                 <MenuItem Header="Set description..." Click="RenameSetupStep" InputGestureText="F2" Tag="Selection"/>
                                 <MenuItem Header="Duplicate instruction" Click="DuplicateSetupStep" InputGestureText="Ctrl+D" Tag="Selection"/>
-                                <MenuItem Header="Enable / disable" Click="ToggleSelectedSetupStep" InputGestureText="Ctrl+Space" Tag="Selection"/>
+                                <MenuItem Header="Enable / disable" Click="ToggleSelectedSetupStep" Tag="Selection"/>
                                 <Separator/>
                                 <MenuItem Header="Move up" Click="MoveSetupUp" InputGestureText="Ctrl+Up" Tag="Up"/>
                                 <MenuItem Header="Move down" Click="MoveSetupDown" InputGestureText="Ctrl+Down" Tag="Down"/>
                                 <Separator/>
-                                <MenuItem Header="Run selected step..." Click="RunSelectedSetupStep" Tag="Selection"/>
+                                <MenuItem Header="Run selected step..." Click="RunSelectedSetupStep" Tag="Run"/>
                                 <MenuItem Header="Remove instruction" Click="RemoveSetupStep" InputGestureText="Del" Tag="Selection"/>
                             </ContextMenu>
                         </ListBox.ContextMenu>
@@ -572,5 +574,6 @@
         </TabControl>
     </DockPanel>
 </Window>
+
 
 

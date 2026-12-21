@@ -23,6 +23,18 @@ public partial class JobEditor
     private string? DownloadKind() =>
         SelectedKey(DownloadSource) == "GitHub" ? SelectedKey(GitHubType) ?? GitHubReleaseSource.Kind : SelectedKey(DownloadSource);
 
+    private GitHubReleaseSource.ReleaseChannel SelectedReleaseChannel() => SelectedKey(GitHubChannel) switch
+    {
+        "Prerelease" => GitHubReleaseSource.ReleaseChannel.Prerelease,
+        "Any" => GitHubReleaseSource.ReleaseChannel.Any,
+        _ => GitHubReleaseSource.ReleaseChannel.Stable,
+    };
+    private static string ReleaseChannelKey(XElement? source) =>
+        !string.IsNullOrWhiteSpace((string?)source?.Element("Tag")) ? "Specific" : GitHubReleaseSource.ReadChannel(source).ToString();
+    private XElement? ReleaseChannelSetting(bool github)
+        => github && SelectedReleaseChannel() != GitHubReleaseSource.ReleaseChannel.Stable
+            ? new XElement("Channel", SelectedReleaseChannel().ToString()) : null;
+
     private void LoadDownloadSource()
     {
         var kind = BackupFile.SourceType(Job);
@@ -31,7 +43,7 @@ public partial class JobEditor
         var github = Job.Element(IsGitHub(kind) ? GitHubReleaseSource.Kind : kind);
         var tag = (string?)github?.Element("Tag");
         GitHubRepository.Text = (string?)Job.Element(kind)?.Element("Repository") ?? "";
-        GitHubChannel.SelectedIndex = string.IsNullOrWhiteSpace(tag) ? 0 : 1;
+        PickKey(GitHubChannel, ReleaseChannelKey(github));
         GitHubTag.Text = tag ?? "";
         GitHubAsset.ItemsSource = null;
         GitHubAsset.Text = (string?)github?.Element("Asset") ?? "";
@@ -75,8 +87,8 @@ public partial class JobEditor
         XElement? source = kind switch
         {
             GitHubReleaseSource.Kind or ForgeReleaseSource.GitLab or ForgeReleaseSource.Forgejo => new XElement(kind, new XElement("Repository", GitHubRepository.Text.Trim()),
-                new XElement("Tag", GitHubChannel.SelectedIndex == 1 ? GitHubTag.Text.Trim() : ""),
-                new XElement("Asset", GitHubAsset.Text.Trim())),
+                new XElement("Tag", SelectedKey(GitHubChannel) == "Specific" ? GitHubTag.Text.Trim() : ""),
+                new XElement("Asset", GitHubAsset.Text.Trim()), ReleaseChannelSetting(kind == GitHubReleaseSource.Kind)),
             GitHubAdditionalSources.Artifacts => GitHubArtifactSettings(),
             GitHubAdditionalSources.Archive => GitHubArchiveSettings(),
             GitHubAdditionalSources.RawFile => GitHubFileSettings(),
@@ -143,7 +155,7 @@ public partial class JobEditor
 
     private Uri ReleaseSelection()
     {
-        var tag = GitHubChannel.SelectedIndex == 1 ? GitHubTag.Text.Trim() : null;
+        var tag = SelectedKey(GitHubChannel) == "Specific" ? GitHubTag.Text.Trim() : null;
         if (tag == "")
             throw new InvalidDataException("Enter a release tag for this repository.");
         var kind = DownloadKind();
@@ -162,14 +174,15 @@ public partial class JobEditor
         var kind = SelectedKey(DownloadSource);
         if (e.RemovedItems.OfType<ComboBoxItem>().FirstOrDefault()?.Tag is string previous && IsRepositorySource(previous))
             releaseDrafts[previous] = new XElement(previous, new XElement("Repository", GitHubRepository.Text),
-                new XElement("Tag", GitHubChannel.SelectedIndex == 1 ? GitHubTag.Text : ""), new XElement("Asset", GitHubAsset.Text));
+                new XElement("Tag", SelectedKey(GitHubChannel) == "Specific" ? GitHubTag.Text : ""), new XElement("Asset", GitHubAsset.Text),
+                ReleaseChannelSetting(previous == "GitHub"));
         if (kind is not null && IsRepositorySource(kind))
         {
             var draft = releaseDrafts.GetValueOrDefault(kind) ?? Job?.Element(kind == "GitHub" ? GitHubReleaseSource.Kind : kind);
             var repository = kind == "GitHub" ? (string?)Job?.Element(DownloadKind()!)?.Element("Repository") : null;
             GitHubRepository.Text = (string?)draft?.Element("Repository") ?? repository ?? "";
             GitHubTag.Text = (string?)draft?.Element("Tag") ?? "";
-            GitHubChannel.SelectedIndex = GitHubTag.Text.Length == 0 ? 0 : 1;
+            PickKey(GitHubChannel, ReleaseChannelKey(draft));
             GitHubAsset.ItemsSource = null;
             GitHubAsset.Text = (string?)draft?.Element("Asset") ?? "";
             GitHubAssetStatus.Text = "";
@@ -177,6 +190,9 @@ public partial class JobEditor
         }
         GitHubSourceFields.Visibility = IsRepositorySource(kind) ? Visibility.Visible : Visibility.Collapsed;
         LatestRepositoryRelease.Content = kind == "GitHub" ? "Latest stable release" : "Latest release";
+        LatestPrerelease.Visibility = LatestAnyRelease.Visibility = kind == "GitHub" ? Visibility.Visible : Visibility.Collapsed;
+        if (kind != "GitHub" && SelectedReleaseChannel() != GitHubReleaseSource.ReleaseChannel.Stable)
+            PickKey(GitHubChannel, "Stable");
         DotNetSourceFields.Visibility = kind == DotNetReleaseSource.Kind ? Visibility.Visible : Visibility.Collapsed;
         SourceForgeFields.Visibility = kind == SourceForgeSource.Kind ? Visibility.Visible : Visibility.Collapsed;
         UrlSourceFields.Visibility = kind is null or "FixedUrl" ? Visibility.Visible : Visibility.Collapsed;
@@ -219,7 +235,7 @@ public partial class JobEditor
     {
         InvalidateReleaseAssets();
         if (GitHubTag is not null)
-            GitHubTag.Visibility = GitHubChannel.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            GitHubTag.Visibility = SelectedKey(GitHubChannel) == "Specific" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private Uri SourceForgeSelection() => SourceForgeSource.FeedUri(SourceForgeProject.Text, SourceForgeFolder.Text);
@@ -272,6 +288,7 @@ public partial class JobEditor
         {
             var selection = ReleaseSelection();
             var kind = DownloadKind();
+            var channel = SelectedReleaseChannel();
             GitHubAssetStatus.Text = "Loading release assets…";
             using var client = JobVariables.CreateClient(Job);
             string[] names;
@@ -284,11 +301,11 @@ public partial class JobEditor
             }
             else
             {
-                var assets = await GitHubReleaseSource.ListAsync(client, selection, cancellation.Token);
+                var assets = await GitHubReleaseSource.ListAsync(client, selection, cancellation.Token, channel: channel);
                 names = assets.Select(GitHubReleaseSource.AssetName).ToArray();
                 tag = assets.FirstOrDefault()?.Tag;
             }
-            if (kind != DownloadKind() || selection != ReleaseSelection())
+            if (kind != DownloadKind() || channel != SelectedReleaseChannel() || selection != ReleaseSelection())
                 return;
             loadedTag = tag;
             var saved = GitHubAsset.Text;

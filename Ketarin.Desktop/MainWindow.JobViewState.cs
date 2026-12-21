@@ -1,5 +1,7 @@
 using System.IO;
 using System.ComponentModel;
+using System.Collections.ObjectModel;
+using System.Windows.Media;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
@@ -36,7 +38,7 @@ public partial class MainWindow
             row.StatusChanged -= UpdateJobStatusCounts;
             row.StatusChanged += UpdateJobStatusCounts;
         }
-        var view = new ListCollectionView(rows) { Filter = FilterRow };
+        var view = new ListCollectionView(new ObservableCollection<JobRow>(rows)) { Filter = FilterRow };
         Categories.ItemsSource = new[] { "" }.Concat(rows.Select(row => row.Category)
             .Where(value => value.Length != 0).Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)).ToArray();
@@ -51,6 +53,55 @@ public partial class MainWindow
         ApplyFilter();
         UpdateJobStatusCounts();
         SetFileLabel();
+    }
+
+    // Keep the existing view, grouping and row containers when deleting jobs.
+    private void RemoveJobRows(JobRow[] removed)
+    {
+        if (Jobs.ItemsSource is not ListCollectionView view ||
+            view.SourceCollection is not ObservableCollection<JobRow> rows)
+        {
+            RefreshJobs();
+            return;
+        }
+        var selected = removed.ToHashSet();
+        var visible = Jobs.Items.OfType<JobRow>().ToArray();
+        var index = Array.FindIndex(visible, selected.Contains);
+        var next = index < 0 ? null : visible.Skip(index).FirstOrDefault(row => !selected.Contains(row))
+            ?? visible.Take(index).LastOrDefault(row => !selected.Contains(row));
+        var scroll = FindJobScrollViewer(Jobs);
+        var offset = scroll?.VerticalOffset ?? 0;
+        foreach (var row in removed)
+        {
+            row.StatusChanged -= UpdateJobStatusCounts;
+            loadedLiveColumns.Remove(row);
+            rows.Remove(row);
+        }
+        // Avoid refreshing the entire filter unless a category disappeared.
+        var categories = new[] { "" }.Concat(rows.Select(row => row.Category)
+            .Where(value => value.Length != 0).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)).ToArray();
+        if (!categories.SequenceEqual(Categories.Items.OfType<string>()))
+        {
+            var category = Categories.SelectedItem as string;
+            Categories.ItemsSource = categories;
+            Categories.SelectedItem = categories.Contains(category) ? category : "";
+        }
+        if (next is not null && view.Contains(next))
+            Jobs.SelectedItem = next;
+        UpdateFilteredJobCount(view);
+        UpdateJobStatusCounts();
+        Jobs.UpdateLayout();
+        scroll?.ScrollToVerticalOffset(offset);
+    }
+
+    private static ScrollViewer? FindJobScrollViewer(DependencyObject root)
+    {
+        if (root is ScrollViewer scroll) return scroll;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (FindJobScrollViewer(VisualTreeHelper.GetChild(root, i)) is { } child)
+                return child;
+        return null;
     }
 
     [Flags]

@@ -103,8 +103,8 @@ public partial class MainWindow
 
     private static readonly (string Id, string Label)[] JobActionsById =
     [
-        ("OpenWebsite", "Open website"), ("Edit", "Edit application"), ("Update", "Update selection"),
-        ("ForceDownload", "Force download"), ("InstallSelected", "Install selection"), ("OpenFile", "Open file"),
+        ("OpenWebsite", "Open website"), ("Edit", "Edit"), ("Update", "Update"),
+        ("ForceDownload", "Force download"), ("InstallSelected", "Install"), ("OpenFile", "Open File"),
         ("OpenFolder", "Open folder"), ("CheckUpdate", "Check for update"), ("UpdateAndInstall", "Update and install"),
     ];
 
@@ -164,7 +164,7 @@ public partial class MainWindow
             {
                 "OpenWebsite" => (_, _) => OpenJobWebsiteFor(row),
                 "Edit" when row is not null => (_, _) => EditJobFor(row),
-                "OpenFile" when row is not null => (_, _) => OpenDownloadedFileFor(row),
+                "OpenFile" when row is not null => key == Key.None ? (_, _) => OpenDownloadedFileFor(row) : OpenDownloadedFile,
                 "OpenFolder" when row is not null => (_, _) => OpenOutputFolderFor(row),
                 "Update" => UpdateSelection,
                 "ForceDownload" => ForceSelection,
@@ -183,6 +183,12 @@ public partial class MainWindow
 
     private void JobViewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key is Key.BrowserBack or Key.BrowserForward)
+        {
+            UiOwner.NavigateProfileFromInput(e.Key == Key.BrowserBack ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
         if (displayedSession is { } session) { session.JobViewKeyDown(sender, e); return; }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var focus = Keyboard.FocusedElement;
@@ -552,4 +558,6 @@ public partial class MainWindow
         _ => row.Name,
     };
 }
+
+
 

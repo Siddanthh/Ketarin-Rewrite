@@ -165,6 +165,7 @@ public partial class MainWindow
                 return;
 
             var nextPath = filledTemplate ? null : Path.GetFullPath(path);
+            SaveProfileResults();
             SwitchProfileActivity(nextPath);
             backup = document;
             WorkspaceDefaults.Attach(backup, GlobalSettings());
@@ -178,8 +179,10 @@ public partial class MainWindow
             dirty = filledTemplate;
             HideFind();
             RefreshJobs();
+            RestoreProfileResults();
             ShowJobView();
             Status.Text = $"Opened {JobElements.Length} jobs";
+            UiOwner.TrimProfileSessions();
         });
     }
 

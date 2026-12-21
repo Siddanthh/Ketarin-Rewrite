@@ -54,6 +54,7 @@ public partial class MainWindow
         public int Total { get; private set; }
         public string ProgressText { get; private set; } = "";
         public int ProgressMaximum => Math.Max(1, Total);
+        public bool HasProgress => ProgressText.Length > 0;
         public bool IsRunning { get; private set; }
         public bool IsChecking { get; private set; }
         public string CheckButtonText => IsRunning && IsChecking ? "Cancel" : "Check all";
@@ -119,6 +120,8 @@ public partial class MainWindow
         ProfilesBack.Visibility = Visibility.Collapsed;
         RefreshProfiles();
         SetFileLabel();
+        TrimProfileSessions();
+        RecordProfileNavigation(null);
     }
 
     private void ShowJobView()
@@ -128,25 +131,31 @@ public partial class MainWindow
         ProfilesBack.Visibility = Visibility.Visible;
         SetFileLabel();
         StartLiveCustomColumns();
+        if (backupPath is not null) UiOwner.RecordProfileNavigation(backupPath);
     }
 
     private void BackToDashboard(object sender, RoutedEventArgs e)
     {
-        ShowDashboard();
+        var host = UiOwner;
+        if (!host.BackToPreviousDashboard()) host.ShowDashboard();
     }
 
     private void OpenProfileRow(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: Profile profile })
-            return;
+        if (sender is Button { Tag: Profile profile })
+            OpenProfile(profile);
+    }
+
+    private void OpenProfile(Profile profile)
+    {
         if (dashboardWorkers.TryGetValue(profile.Path, out var existing))
             DisplayProfileSession(existing);
         else if (string.Equals(profile.Path, backupPath, StringComparison.OrdinalIgnoreCase))
             DisplayProfileSession(this);
-        else if (operation is not null || jobEditors.Count > 0)
-            TryAction(() => DisplayProfileSession(GetProfileSession(profile)));
-        else if (CanReplace())
+        else if (backupPath is null && operation is null && jobEditors.Count == 0 && !dirty)
             LoadBackup(profile.Path);
+        else
+            TryAction(() => DisplayProfileSession(GetProfileSession(profile)));
     }
 
     private async void UpdateProfile(object sender, RoutedEventArgs e) => await RunDashboardProfileAsync(sender, checkOnly: false);
@@ -183,6 +192,7 @@ public partial class MainWindow
                 return;
             worker.dashboardBatchInProgress = true;
             profile.SetRunning(true, checkOnly);
+            TrimProfileSessions();
             UpdateDashboardCancellation();
             await worker.RunDashboardJobsAsync(profile, checkOnly);
         }
@@ -212,7 +222,8 @@ public partial class MainWindow
                 worker.SaveBackgroundXmlChanges();
                 profile.SetErrors(worker.operationErrors.Count > 0);
                 profile.SetRunning(false);
-                ReleaseIdleSession(worker);
+                TouchProfileSession(worker);
+                TrimProfileSessions();
             }
             UpdateDashboardCancellation();
         }
@@ -498,4 +509,5 @@ public partial class MainWindow
     }
 
 }
+
 

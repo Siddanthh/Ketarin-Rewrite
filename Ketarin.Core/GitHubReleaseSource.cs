@@ -9,6 +9,13 @@ internal static class GitHubReleaseSource
 {
     internal const string Setting = "UseGitHubReleaseApi";
     internal const string Kind = "GitHubRelease";
+    internal enum ReleaseChannel { Stable, Prerelease, Any }
+    internal static ReleaseChannel ReadChannel(XElement? source) => (string?)source?.Element("Channel") switch
+    {
+        "Prerelease" => ReleaseChannel.Prerelease,
+        "Any" => ReleaseChannel.Any,
+        _ => ReleaseChannel.Stable,
+    };
     internal static Func<IReadOnlyList<string>> Tokens { get; set; } = () => [];
     private static readonly XName PreviousRepository = BackupFile.CurrentVersionAttribute.Namespace + "githubPreviousRepository";
     private static readonly XName CanonicalRepository = BackupFile.CurrentVersionAttribute.Namespace + "githubCanonicalRepository";
@@ -61,10 +68,10 @@ internal static class GitHubReleaseSource
         return url;
     }
 
-    internal static async Task<IReadOnlyList<Asset>> ListAsync(HttpClient client, Uri url, CancellationToken token, Action<string>? log = null)
+    internal static async Task<IReadOnlyList<Asset>> ListAsync(HttpClient client, Uri url, CancellationToken token, Action<string>? log = null, ReleaseChannel channel = ReleaseChannel.Stable)
     {
         var assets = new List<Asset>();
-        await FindAsync(client, url, token, log, assets);
+        await FindAsync(client, url, token, log, assets, channel);
         return assets;
     }
 
@@ -88,52 +95,69 @@ internal static class GitHubReleaseSource
     internal static string AssetName(Asset asset) => Uri.UnescapeDataString(asset.Download.Segments[^1]);
 
     internal static async Task<Asset?> FindAsync(HttpClient client, Uri url, CancellationToken token, Action<string>? log,
-        List<Asset>? choices = null)
+        List<Asset>? choices = null, ReleaseChannel channel = ReleaseChannel.Stable)
     {
         if (!TryParse(url, out var owner, out var repo, out var tag, out var name))
             return null;
         var release = tag is null ? "latest" : "tags/" + Uri.EscapeDataString(tag);
-        var api = new Uri($"https://api.github.com/repos/{owner.ToLowerInvariant()}/{repo.ToLowerInvariant()}/releases/{release}");
+        var apiBase = $"https://api.github.com/repos/{owner.ToLowerInvariant()}/{repo.ToLowerInvariant()}/releases";
+        // An explicit tag always wins over the automatic channel.
+        var useList = tag is null && channel != ReleaseChannel.Stable;
         var tokenNumber = 0;
         foreach (var key in Tokens().Append(""))
         {
             tokenNumber++;
             var access = key.Length == 0 ? "anonymous" : $"authenticated, token {tokenNumber}";
             var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
-            var cacheKey = (api, fingerprint);
-            var now = DateTimeOffset.UtcNow;
             var timer = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                var cached = Cache.TryGetValue(cacheKey, out var entry) && entry.Until > now;
-                if (!cached)
+                CachedRelease? entry = null;
+                var cached = false;
+                JsonElement selectedRelease = default;
+                // GitHub has no latest-prerelease endpoint. Follow its release
+                // listing, newest first, excluding drafts; never fall back to stable
+                // in prerelease-only mode. Bound work on very large repositories.
+                const int pageSize = 20;
+                const int pageLimit = 10;
+                for (var page = 1; page <= (useList ? pageLimit : 1); page++)
                 {
-                    using var request = new HttpRequestMessage(HttpMethod.Get, api);
-                    request.Headers.Accept.ParseAdd("application/vnd.github+json");
-                    if (key.Length != 0)
-                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                    if (!response.IsSuccessStatusCode)
+                    var api = new Uri(useList ? $"{apiBase}?per_page={pageSize}&page={page}" : $"{apiBase}/{release}");
+                    (entry, cached) = await FetchAsync(api);
+                    if (entry is null) break;
+                    using var document = JsonDocument.Parse(entry.Data);
+                    if (!useList)
                     {
-                        log?.Invoke($"GitHub Releases API returned HTTP {(int)response.StatusCode} for {owner}/{repo} ({access}, {timer.Elapsed.TotalSeconds:F1}s).");
-                        continue;
+                        selectedRelease = document.RootElement.Clone();
+                        break;
                     }
-                    await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, timeout.Token);
-                    var finalUrl = response.RequestMessage?.RequestUri;
-                    var redirected = finalUrl is { Scheme: "https", Host: "api.github.com", IsDefaultPort: true }
-                        && finalUrl.AbsolutePath != api.AbsolutePath;
-                    entry = new(now.AddMinutes(1), await response.Content.ReadAsByteArrayAsync(timeout.Token), redirected,
-                        redirected && key.Length != 0 && response.RequestMessage?.Headers.Authorization is null);
-                    if (Cache.Count > 512)
-                        Cache.Clear();
-                    Cache[cacheKey] = entry;
+                    if (document.RootElement.ValueKind != JsonValueKind.Array)
+                        break;
+                    foreach (var candidate in document.RootElement.EnumerateArray())
+                    {
+                        if (!candidate.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False
+                            || !candidate.TryGetProperty("prerelease", out var pre)
+                            || pre.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                            || channel == ReleaseChannel.Prerelease && pre.ValueKind != JsonValueKind.True
+                            || !candidate.TryGetProperty("tag_name", out var candidateTag) || candidateTag.ValueKind != JsonValueKind.String
+                            || string.IsNullOrWhiteSpace(candidateTag.GetString()))
+                            continue;
+                        selectedRelease = candidate.Clone();
+                        break;
+                    }
+                    if (selectedRelease.ValueKind != JsonValueKind.Undefined || document.RootElement.GetArrayLength() < pageSize)
+                        break;
                 }
-                if (entry!.AnonymousRedirect)
+                if (entry is null || selectedRelease.ValueKind != JsonValueKind.Object)
+                {
+                    if (useList)
+                        log?.Invoke($"No matching published GitHub release found for {owner}/{repo} ({channel}; searched up to {pageSize * pageLimit} releases).");
+                    continue;
+                }
+                if (entry.AnonymousRedirect)
                     access = $"token {tokenNumber}, anonymous after redirect";
-                using var document = JsonDocument.Parse(entry.Data);
-                if (!document.RootElement.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+                var expectedTag = useList ? selectedRelease.GetProperty("tag_name").GetString() : tag;
+                if (!selectedRelease.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
                     continue;
                 foreach (var asset in assets.EnumerateArray())
                 {
@@ -142,7 +166,7 @@ internal static class GitHubReleaseSource
                         continue;
                     if (!Uri.TryCreate(asset.GetProperty("browser_download_url").GetString(), UriKind.Absolute, out var download)
                         || !TryParse(download, out var assetOwner, out var assetRepo, out var assetTag, out var assetName)
-                        || assetTag is null || tag is not null && assetTag != tag
+                        || assetTag is null || expectedTag is not null && assetTag != expectedTag
                         || assetName != reportedName || !MatchesRepository(assetOwner, assetRepo))
                     {
                         log?.Invoke($"GitHub Releases API returned an unexpected asset URL for {owner}/{repo} ({access}).");
@@ -175,12 +199,42 @@ internal static class GitHubReleaseSource
                     log?.Invoke($"GitHub Releases API found {choices.Count} asset(s) for {owner}/{repo} ({access}).");
                 return null;
 
+                async Task<(CachedRelease? Entry, bool Cached)> FetchAsync(Uri api)
+                {
+                    var cacheKey = (api, fingerprint);
+                    var now = DateTimeOffset.UtcNow;
+                    if (Cache.TryGetValue(cacheKey, out var saved) && saved.Until > now)
+                        return (saved, true);
+                    using var request = new HttpRequestMessage(HttpMethod.Get, api);
+                    request.Headers.Accept.ParseAdd("application/vnd.github+json");
+                    if (key.Length != 0)
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        log?.Invoke($"GitHub Releases API returned HTTP {(int)response.StatusCode} for {owner}/{repo} ({access}, {timer.Elapsed.TotalSeconds:F1}s).");
+                        return (null, false);
+                    }
+                    await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, timeout.Token);
+                    var finalUrl = response.RequestMessage?.RequestUri;
+                    var redirected = finalUrl is { Scheme: "https", Host: "api.github.com", IsDefaultPort: true }
+                        && finalUrl.AbsolutePath != api.AbsolutePath;
+                    var result = new CachedRelease(now.AddMinutes(1), await response.Content.ReadAsByteArrayAsync(timeout.Token), redirected,
+                        redirected && key.Length != 0 && response.RequestMessage?.Headers.Authorization is null);
+                    if (Cache.Count > 512)
+                        Cache.Clear();
+                    Cache[cacheKey] = result;
+                    return (result, false);
+                }
+
                 bool MatchesRepository(string assetOwner, string assetRepo)
                 {
                     if (owner.Equals(assetOwner, StringComparison.OrdinalIgnoreCase)
                         && repo.Equals(assetRepo, StringComparison.OrdinalIgnoreCase))
                         return true;
-                    return entry.Redirected && document.RootElement.TryGetProperty("url", out var releaseUrl)
+                    return entry.Redirected && selectedRelease.TryGetProperty("url", out var releaseUrl)
                         && releaseUrl.ValueKind == JsonValueKind.String
                         && Uri.TryCreate(releaseUrl.GetString(), UriKind.Absolute, out var canonical)
                         && canonical is { Scheme: "https", Host: "api.github.com", IsDefaultPort: true }

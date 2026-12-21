@@ -131,7 +131,7 @@
             </MenuItem>
             <MenuItem Header="_Help" Padding="10,4">
                 <MenuItem Header="Tutorial" Click="OpenTutorial" InputGestureText="F1"/>
-                <MenuItem Header="About Ketarin" Click="ShowAbout"/>
+                <MenuItem Header="About" Click="ShowAbout"/>
             </MenuItem>
         </Menu>
         <DockPanel x:Name="ProfileActivity" DockPanel.Dock="Bottom" LastChildFill="False" Visibility="{Binding Visibility, ElementName=JobsView}">
@@ -199,9 +199,10 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="225"/>
+                                        <ColumnDefinition Width="88"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.ColumnSpan="3" Style="{StaticResource ProfileRowButton}" Click="OpenProfileRow"
+                                    <Button Grid.ColumnSpan="4" Style="{StaticResource ProfileRowButton}" Click="OpenProfileRow"
                                             Tag="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}"/>
                                     <StackPanel Margin="8,9,12,9" VerticalAlignment="Center" IsHitTestVisible="False">
                                         <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"
@@ -209,18 +210,18 @@
                                         <TextBlock Text="{Binding LatestRun}" TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource Muted}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,18,0" IsHitTestVisible="False">
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,18,0" IsHitTestVisible="False" Visibility="{Binding HasProgress, Converter={StaticResource BooleanToVisibility}}">
                                         <local:JobProgressCell Height="16" Active="True" Maximum="{Binding ProgressMaximum}"
                                              Value="{Binding Completed, Mode=OneWay}" Label="{Binding ProgressText}"
                                              ToolTip="{Binding ProgressText}" AutomationProperties.Name="{Binding ProgressText}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="Errors…" Click="ShowProfileErrors" Tag="{Binding}"
-                                                Visibility="{Binding HasErrors, Converter={StaticResource BooleanToVisibility}}"/>
+                                    <Button Grid.Column="2" Content="Errors..." Click="ShowProfileErrors" Tag="{Binding}" VerticalAlignment="Center"
+                                            Visibility="{Binding HasErrors, Converter={StaticResource BooleanToVisibility}}"/>
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button Content="{Binding CheckButtonText}" Click="CheckProfile" Tag="{Binding}"
-                                                IsEnabled="{Binding CanCheck}" MinWidth="85"/>
+                                                IsEnabled="{Binding CanCheck}" Width="85"/>
                                         <Button Content="{Binding UpdateButtonText}" Click="UpdateProfile" Tag="{Binding}"
-                                                IsEnabled="{Binding CanUpdate}" MinWidth="96"
+                                                IsEnabled="{Binding CanUpdate}" Width="96"
                                                 Style="{StaticResource PrimaryButton}"/>
                                     </StackPanel>
                                 </Grid>
@@ -282,10 +283,10 @@
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.ContextMenu>
                     <ContextMenu>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Check selection" Click="CheckSelected" InputGestureText="Ctrl+Shift+U"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update selection" Click="UpdateSelection" InputGestureText="Ctrl+U"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Force download selection" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
-                        <MenuItem x:Name="PrioritizeSelectedJobsAction" Header="Prioritize selected jobs" Click="PrioritizeSelectedJobs" IsEnabled="False"
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Check for update" Click="CheckSelected" InputGestureText="Ctrl+Shift+U"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update" Click="UpdateSelection" InputGestureText="Ctrl+U"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Force download" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
+                        <MenuItem x:Name="PrioritizeSelectedJobsAction" Header="Prioritize" Click="PrioritizeSelectedJobs" IsEnabled="False"
                                   ToolTip="Move pending jobs to the front of this run without interrupting active jobs."/>
                         <MenuItem x:Name="PrioritizeAsAction" Header="Prioritize as" IsEnabled="False"
                                   ToolTip="Change the operation for selected pending jobs only. Active jobs finish normally.">
@@ -293,31 +294,31 @@
                             <MenuItem x:Name="PrioritizeUpdateAction" Header="Update" Tag="Update" Click="PrioritizeSelectedAs"/>
                             <MenuItem x:Name="PrioritizeForceAction" Header="Force download" Tag="ForceDownload" Click="PrioritizeSelectedAs"/>
                         </MenuItem>
-                        <MenuItem x:Name="CancelSelectedJobsAction" Header="Cancel selected jobs" Click="CancelSelectedJobs" IsEnabled="False"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Install selection" Click="InstallJob"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update and install selection" Click="UpdateAndInstallSelection"/>
+                        <MenuItem x:Name="CancelSelectedJobsAction" Header="Cancel jobs" Click="CancelSelectedJobs" IsEnabled="False"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Install" Click="InstallJob"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update and install" Click="UpdateAndInstallSelection"/>
                         <Separator/>
-                        <MenuItem x:Name="OpenDownloadedFileAction" Header="Open downloaded file" Click="OpenDownloadedFile" InputGestureText="Ctrl+Shift+Enter"/>
-                        <MenuItem Header="Open output folder" Click="OpenOutputFolder" InputGestureText="Ctrl+Enter"/>
-                        <MenuItem Header="Download information..." Click="ShowDownloadInformation"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Copy resolved download URL" Click="CopyResolvedDownloadUrl"/>
+                        <MenuItem x:Name="OpenDownloadedFileAction" Header="Open File" Click="OpenDownloadedFile" InputGestureText="Ctrl+Shift+Enter"/>
+                        <MenuItem Header="Open folder" Click="OpenOutputFolder" InputGestureText="Ctrl+Enter"/>
+                        <MenuItem Header="Download info..." Click="ShowDownloadInformation"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Copy download URL" Click="CopyResolvedDownloadUrl"/>
                         <MenuItem x:Name="DownloadedPropertiesAction" Header="File properties" Click="ShowFileProperties" InputGestureText="F9"/>
-                        <MenuItem x:Name="RenameDownloadedFileAction" Header="Rename downloaded file" Click="RenameDownloadedFile" InputGestureText="F2"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Manage downloaded versions..." Click="ManageDownloadedVersions"/>
+                        <MenuItem x:Name="RenameDownloadedFileAction" Header="Rename file" Click="RenameDownloadedFile" InputGestureText="F2"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Versions..." Click="ManageDownloadedVersions"/>
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Commands">
                             <MenuItem Header="Run before-download commands" Click="RunPreHooks"/>
                             <MenuItem Header="Run after-download commands" Click="RunPostHooks"/>
                         </MenuItem>
                         <Separator/>
-                        <MenuItem Header="Edit job" Click="EditJob" InputGestureText="Enter"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Edit selected jobs..." Click="BulkEditJobs"/>
+                        <MenuItem Header="Edit" Click="EditJob" InputGestureText="Enter"/>
+                        <MenuItem x:Name="BulkEditAction" Style="{StaticResource IdleMenuItem}" Header="Bulk edit..." Click="BulkEditJobs" Visibility="Collapsed"/>
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Duplicate" Click="DuplicateJob"/>
                         <MenuItem Header="Enable / disable" Click="ToggleJob"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Remove" Click="RemoveJob" InputGestureText="Del"/>
-                        <MenuItem Header="Copy jobs as XML" Click="CopyJobs" InputGestureText="Ctrl+C"/>
-                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Paste jobs from XML" Click="PasteJobs" InputGestureText="Ctrl+V"/>
-                        <MenuItem Header="Select all visible" InputGestureText="Ctrl+A" Click="SelectVisibleJobs"/>
-                        <MenuItem Header="Invert visible selection" Click="InvertSelection" InputGestureText="Ctrl+I"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Delete" Click="RemoveJob" InputGestureText="Del"/>
+                        <MenuItem Header="Copy" Click="CopyJobs" InputGestureText="Ctrl+C"/>
+                        <MenuItem Style="{StaticResource IdleMenuItem}" Header="Paste" Click="PasteJobs" InputGestureText="Ctrl+V"/>
+                        <MenuItem Header="Select all" InputGestureText="Ctrl+A" Click="SelectVisibleJobs"/>
+                        <MenuItem Header="Invert selection" Click="InvertSelection" InputGestureText="Ctrl+I"/>
                     </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.GroupStyle>
@@ -413,8 +414,8 @@
                                 <ContextMenu Placement="Bottom">
                                     <MenuItem Header="Update all and install updates…" Click="UpdateAllAndInstall"/>
                                     <Separator/>
-                                    <MenuItem Header="Update selection" Click="UpdateSelection" InputGestureText="Ctrl+U"/>
-                                    <MenuItem Header="Force download selection" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
+                                    <MenuItem Header="Update" Click="UpdateSelection" InputGestureText="Ctrl+U"/>
+                                    <MenuItem Header="Force download" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
                                     <MenuItem Header="Retry failed jobs" Click="RetryFailedUpdates"/>
                                 </ContextMenu>
                             </Button.ContextMenu>
@@ -425,7 +426,7 @@
                         <Button Style="{StaticResource JobToolbarArrow}" Click="OpenJobActionMenu" AutomationProperties.Name="Check options" ToolTip="Check options">
                             <Button.ContextMenu>
                                 <ContextMenu Placement="Bottom">
-                                    <MenuItem Header="Check selection" Click="CheckSelected" InputGestureText="Ctrl+Shift+U"/>
+                                    <MenuItem Header="Check for update" Click="CheckSelected" InputGestureText="Ctrl+Shift+U"/>
                                     <MenuItem Header="Retry failed jobs" Click="RetryFailedChecks"/>
                                 </ContextMenu>
                             </Button.ContextMenu>
@@ -454,6 +455,10 @@
         </Grid>
     </DockPanel>
 </Window>
+
+
+
+
 
 
 

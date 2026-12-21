@@ -195,11 +195,28 @@ internal static partial class DirectDownload
                 || (checksum is not null && await MatchesAllAsync(output, currentHash, cancellationToken)));
         if (legacyFileMatches)
             log("Recognized the previous download from the imported job.");
-        if (requireOwnership && !legacyFileMatches && currentHash is not null
+        // Ownership and integrity are separate: an edited file at the recorded
+        // destination of this job may be repaired, but not an unrelated output.
+        var ownedModifiedFile = requireOwnership && currentHash is not null
+            && state?.JobId is { } recordedOwner && recordedOwner != Guid.Empty && recordedOwner == jobId
+            && state.FileHash != currentHash && !string.IsNullOrWhiteSpace(previous)
+            && SamePath(previous, output) && !HasReparsePoint(output)
+            && !IsProtectedPreviousPath(job, Path.GetFullPath(output), protectedPaths: null);
+        var verifyIntegrity = DownloadOptions.VerifyDownloadIntegrity(job);
+        if (ownedModifiedFile && verifyIntegrity)
+            log("The previous download was modified locally. Downloading it again.");
+        if (requireOwnership && !legacyFileMatches && !ownedModifiedFile && currentHash is not null
             && (state is null || state.FileHash != currentHash
                 || (state.JobId is { } owner ? owner != jobId : state.UrlHash != urlHash)))
         {
-            throw new InvalidDataException("Output already exists and could not be verified as belonging to this job.");
+            // An opt-out permits an unknown destination, not overwriting a
+            // different job's known file, protected paths, or reparse points.
+            if (DownloadOptions.ProtectUnrecognizedOutputs(job)
+                || state?.JobId is { } knownOwner && knownOwner != jobId
+                || HasReparsePoint(output) || IsProtectedPreviousPath(job, Path.GetFullPath(output), protectedPaths: null))
+                throw new InvalidDataException("Output already exists and could not be verified as belonging to this job.");
+            log("Replacing an unrecognized file because overwrite protection is disabled.");
+            state = null;
         }
         if (retain && DownloadVersions.Enabled(job) && File.Exists(previous) && DownloadVersions.Find(job, previous) is null)
         {
@@ -224,8 +241,11 @@ internal static partial class DirectDownload
             : null;
         var indicatorAllowsReuse = indicator is not { } activeIndicator
             || indicatorBaseline is null || indicatorBaseline == activeIndicator.Value;
+        var stateMatchesLocal = state is not null && currentHash is not null
+            && (state.FileHash == currentHash || !verifyIntegrity &&
+                (FileUpdateCheck.ReadSavedSize(job) is not { } savedSize || savedSize == new FileInfo(output).Length));
         var matchesRelease = releaseDigest is not null ? matchesReleaseDigest
-            : currentHash is not null && state?.FileHash == currentHash && state.UrlHash == urlHash
+            : stateMatchesLocal && state!.UrlHash == urlHash
                 && plannedMetadata?.GitHubAsset is { } releaseAsset && state.GitHubAsset == releaseAsset;
         if (!force && indicatorAllowsReuse && matchesRelease && currentHash is not null
             && (checksum is null || await MatchesAllAsync(output, currentHash, cancellationToken)))
@@ -287,8 +307,8 @@ internal static partial class DirectDownload
             return DownloadResult.Unchanged;
         }
 
-        if (!browser && !force && plannedMetadata?.GitHubAsset is null && indicator is { } currentIndicator && currentHash is not null && state?.FileHash == currentHash
-            && (state.JobId is { } ownerId ? ownerId == jobId : state.UrlHash == urlHash)
+        if (!browser && !force && plannedMetadata?.GitHubAsset is null && indicator is { } currentIndicator && stateMatchesLocal && currentHash is not null
+            && (state!.JobId is { } ownerId ? ownerId == jobId : state.UrlHash == urlHash)
             && indicatorBaseline == currentIndicator.Value
             && (checksum is null || await MatchesAllAsync(output, currentHash, cancellationToken)))
         {
@@ -308,7 +328,7 @@ internal static partial class DirectDownload
             }
         }
 
-        var canReuseFile = !force && currentHash is not null && plannedMetadata?.GitHubAsset is null && indicator is null && state?.UrlHash == urlHash && state.FileHash == currentHash
+        var canReuseFile = !force && currentHash is not null && plannedMetadata?.GitHubAsset is null && indicator is null && stateMatchesLocal && state!.UrlHash == urlHash
             && (plannedMetadata?.Size is not { } knownRemoteSize || knownRemoteSize == new FileInfo(output).Length)
             && (checksum is null || await MatchesAllAsync(output, currentHash!, cancellationToken));
         EntityTagHeaderValue? entityTag = null;
@@ -634,3 +654,6 @@ internal static partial class DirectDownload
         }
     }
 }
+
+
+

@@ -57,6 +57,9 @@ public partial class JobEditor : Window
     internal JobEditor(XElement job, XElement? workspace, bool canSaveDefaults = false, IEnumerable<string>? categories = null)
     {
         InitializeComponent();
+        ContextNavigation.Attach(this, NavigateEditorContext);
+        foreach (var box in new[] { GitHubAsset, GitHubArtifactName, SourceForgePattern })
+            EnableAssetCaretEditing(box);
         SaveDefaults.Visibility = canSaveDefaults ? Visibility.Visible : Visibility.Collapsed;
         editorWorkspace = workspace;
         Job = new XElement(job);
@@ -311,3 +314,5 @@ public partial class JobEditor : Window
             Close();
     }
 }
+
+

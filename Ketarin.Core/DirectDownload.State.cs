@@ -69,7 +69,8 @@ internal static partial class DirectDownload
             }
             // Matching server identity is not proof that the local package is intact.
             // Files can be edited or replaced without changing their length or timestamp.
-            return matches && string.Equals(state.FileHash, await HashFileAsync(path, token), StringComparison.OrdinalIgnoreCase);
+            return matches && (!DownloadOptions.VerifyDownloadIntegrity(job)
+                || string.Equals(state.FileHash, await HashFileAsync(path, token), StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -77,3 +78,4 @@ internal static partial class DirectDownload
         }
     }
 }
+

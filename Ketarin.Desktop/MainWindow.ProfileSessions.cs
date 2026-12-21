@@ -17,6 +17,10 @@ public partial class MainWindow
     private bool sessionHasRun;
     private bool pendingContextRefresh;
     private bool dashboardBatchInProgress;
+    private long profileUseSequence;
+    private long lastProfileUse;
+
+    private void TouchProfileSession(MainWindow session) => session.lastProfileUse = ++profileUseSequence;
     private MainWindow UiOwner => dashboardHost ?? this;
     private MainWindow VisibleSession => UiOwner.displayedSession ?? UiOwner;
     private bool HasRunningProfiles => UiOwner.operation is not null ||
@@ -69,7 +73,10 @@ public partial class MainWindow
         if (string.Equals(backupPath, profile.Path, StringComparison.OrdinalIgnoreCase))
             return this;
         if (dashboardWorkers.TryGetValue(profile.Path, out var existing))
+        {
+            TouchProfileSession(existing);
             return existing;
+        }
         var session = new MainWindow(this, profile);
         try
         {
@@ -79,7 +86,9 @@ public partial class MainWindow
             session.backupPath = profile.Path;
             session.ApplySessionPreferences();
             session.RefreshJobs();
+            session.RestoreProfileResults();
             dashboardWorkers.Add(profile.Path, session);
+            TouchProfileSession(session);
             return session;
         }
         catch
@@ -96,8 +105,10 @@ public partial class MainWindow
             RestoreDashboardSurface();
             RefreshPendingContext();
             ShowJobView();
+            TrimProfileSessions();
             return;
         }
+        TouchProfileSession(session);
         if (ReferenceEquals(displayedSession, session))
             return;
         RestoreDashboardSurface();
@@ -125,6 +136,7 @@ public partial class MainWindow
         session.preferencesReady = true;
         session.ShowJobView();
         session.Log.ScrollToEnd();
+        TrimProfileSessions();
     }
 
     private void RestoreDashboardSurface()
@@ -137,18 +149,32 @@ public partial class MainWindow
         displayedSession = null;
         sessionView!.Visibility = Visibility.Visible;
         ApplySessionPreferences();
-        // A hidden session with an open editor or failed save must stay alive.
-        ReleaseIdleSession(session);
+        // The caller trims the cache after switching the view, so the incoming
+        // session cannot be evicted before it becomes the visible session.
     }
 
     private void SaveSessionActivity(MainWindow session)
     {
         var path = session.backupPath!;
+        session.SaveProfileResults();
         if (session.includesProfileHistory || !profileActivity.TryGetValue(path, out var history))
             profileActivity[path] = new(session.Log.Text, session.operationErrors.ToArray());
         else
             history.Append(session.Log.Text, session.operationErrors.ToArray());
         session.dashboardProfile?.SetErrors(session.operationErrors.Count > 0);
+    }
+
+    private void TrimProfileSessions()
+    {
+        if (dashboardHost is { } host) { host.TrimProfileSessions(); return; }
+        // The shell's explicitly loaded workspace already occupies one slot.
+        // Never evict active, displayed, editing or dirty sessions, even at zero.
+        var limit = Math.Max(0, preferences.MaxCachedProfiles - (backupPath is null ? 0 : 1));
+        foreach (var candidate in dashboardWorkers.Values.OrderBy(session => session.lastProfileUse).ToArray())
+        {
+            if (dashboardWorkers.Count <= limit) break;
+            ReleaseIdleSession(candidate);
+        }
     }
 
     private void ReleaseIdleSession(MainWindow session)
@@ -178,7 +204,7 @@ public partial class MainWindow
             return;
         // The batch continuation still uses its controls after RunAsync returns.
         // Defer disposal until the operation and its UI continuation have finished.
-        _ = Dispatcher.InvokeAsync(() => host.ReleaseIdleSession(this),
+        _ = Dispatcher.InvokeAsync(host.TrimProfileSessions,
             System.Windows.Threading.DispatcherPriority.Background);
     }
 
