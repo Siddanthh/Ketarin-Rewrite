@@ -4,7 +4,7 @@ A Windows application for tracking, downloading and installing software updates.
 
 [![Windows build](https://github.com/Siddanthh/Ketarin-Rewrite/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/Siddanthh/Ketarin-Rewrite/actions/workflows/windows.yml)
 
-**Release candidate** — see the [changelog](CHANGELOG.md) for the current version. This is an independent rewrite, not an official upstream release.
+**Version 1.0.0** — see the [changelog](CHANGELOG.md) for the current version. This is an independent rewrite, not an official upstream release.
 
 [Downloads & releases](https://github.com/Siddanthh/Ketarin-Rewrite/releases) · [Documentation](docs/index.md) · [Changelog](CHANGELOG.md) · [Builds & tests](https://github.com/Siddanthh/Ketarin-Rewrite/actions) · [Credits](CREDITS.md) · [Original Ketarin wiki](https://github.com/canneverbe/Ketarin/wiki)
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0
+
+- First stable release of Ketarin Rewrite.
+- Reorganize global and profile settings, restore Tools and API categories, and remember sort order per profile.
+- Update jobs independently with continuous progress, correct success icons, and safer destination conflict handling.
+- Add rollback to verified retained downloads and improve previous-file cleanup.
+- Improve local file integrity checks, including recorded SHA-256 checksums, unchanged version indicators, and GitHub asset metadata.
+- Improve script hook permissions, imported-script protection, and error reporting.
+- Expand regression coverage for downloads, rollback, settings, and desktop behavior.
+
 ## 1.0.0-rc.54
 
 - Detect changes to saved files using their recorded checksum even without an ETag or when a version indicator is unchanged.
