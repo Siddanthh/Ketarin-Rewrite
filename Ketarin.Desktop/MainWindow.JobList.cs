@@ -454,17 +454,18 @@ public partial class MainWindow
         if (Jobs.ItemsSource is not ListCollectionView view)
             return;
         var key = ColumnKey(e.Column);
-        preferences.SortDescending = preferences.SortColumn == key && !preferences.SortDescending;
-        preferences.SortColumn = key;
+        var current = preferences.SortFor(backupPath);
+        preferences.SetSort(backupPath, new(key, current.Column == key && !current.Descending));
         ApplyGrouping(view);
         SavePreferences();
     }
 
     private void ApplyGrouping(ListCollectionView view)
     {
+        var sort = preferences.SortFor(backupPath);
         var column = Jobs.Columns.FirstOrDefault(column => column.Visibility == Visibility.Visible
-            && ColumnKey(column) == preferences.SortColumn) ?? Jobs.Columns[0];
-        var descending = ColumnKey(column) == preferences.SortColumn && preferences.SortDescending;
+            && ColumnKey(column) == sort.Column) ?? Jobs.Columns[0];
+        var descending = ColumnKey(column) == sort.Column && sort.Descending;
         var field = column.SortMemberPath;
         if (string.IsNullOrEmpty(field) && column is DataGridBoundColumn { Binding: Binding binding })
             field = binding.Path.Path;

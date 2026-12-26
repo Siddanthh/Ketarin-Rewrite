@@ -20,6 +20,8 @@ internal sealed class JobRow(XElement xml) : INotifyPropertyChanged
     {
         get
         {
+            if (DownloadVersions.RollbackActive(Xml))
+                return DownloadVersions.DownloadedVersion(Xml);
             if (BackupFile.SourceType(Xml) is GitHubReleaseSource.Kind or GitHubAdditionalSources.Artifacts or GitHubAdditionalSources.Archive
                 or DotNetReleaseSource.Kind or ForgeReleaseSource.GitLab or ForgeReleaseSource.Forgejo)
                 return (string?)Xml.Attribute(BackupFile.CurrentVersionAttribute.Namespace + "sourceVersion") ?? "";

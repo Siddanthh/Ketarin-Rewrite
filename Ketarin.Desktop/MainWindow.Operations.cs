@@ -56,7 +56,7 @@ public partial class MainWindow
                 foreach (var row in view.SourceCollection.Cast<JobRow>().Where(row => row.Indicator == JobIndicator.Running))
                     row.Report(cancellation.IsCancellationRequested ? "Canceled" : "Transfer ended",
                         cancellation.IsCancellationRequested ? JobIndicator.File : JobIndicator.Failure);
-            if (preferences.SortColumn == "BuiltIn:Size" && Jobs.ItemsSource is ListCollectionView sizeView)
+            if (preferences.SortFor(backupPath).Column == "BuiltIn:Size" && Jobs.ItemsSource is ListCollectionView sizeView)
                 ApplyGrouping(sizeView);
             if (!originalJobs.SequenceEqual(JobElements))
                 RefreshJobs(Selected?.Xml);

@@ -32,6 +32,29 @@ internal static class Program
                 VerifyFindParity(folder);
                 return 0;
             }
+            if (Environment.GetEnvironmentVariable("KETARIN_TEST_SETTINGS_INHERITANCE") == "1")
+            {
+                app.DispatcherUnhandledException += (_, args) =>
+                {
+                    if (args.Exception is UnauthorizedAccessException && args.Exception.StackTrace?.Contains("System.Windows.Clipboard.GetDataObject") == true)
+                        args.Handled = true;
+                };
+                var main = new MainWindow();
+                main.Show();
+                VerifyProfileSettings(main, folder, BindingFlags.Instance | BindingFlags.NonPublic);
+                main.Close();
+                return 0;
+            }
+            if (Environment.GetEnvironmentVariable("KETARIN_TEST_SETTINGS_RC51") == "1")
+            {
+                app.DispatcherUnhandledException += (_, args) =>
+                {
+                    if (args.Exception is UnauthorizedAccessException && args.Exception.StackTrace?.Contains("System.Windows.Clipboard.GetDataObject") == true)
+                        args.Handled = true;
+                };
+                VerifySettingsRc51(folder);
+                return 0;
+            }
             if (Environment.GetEnvironmentVariable("KETARIN_TEST_UI_AUDIT") == "1")
             {
                 VerifyResponsiveUi(app, folder);
@@ -206,6 +229,154 @@ internal static class Program
         }
     }
 
+    private static void VerifySettingsRc51(string folder)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        const BindingFlags api = BindingFlags.Static | BindingFlags.NonPublic;
+        var profile = Path.Combine(folder, "settings-review.xml");
+        new XDocument(new XElement("Jobs", new XElement("ApplicationJob", new XElement("Name", "Example")))).Save(profile);
+        var window = new MainWindow();
+        var type = typeof(MainWindow);
+        object? Action(string name, params object?[] args) => type.GetMethod(name, flags)!.Invoke(window, args);
+        var preferences = type.GetField("preferences", flags)!.GetValue(window)!;
+        var preferenceType = preferences.GetType();
+        bool Effective() => (bool)type.GetProperty("RunDownloadHooks", flags)!.GetValue(window)!;
+        bool? Override() => (bool?)preferenceType.GetMethod("HookOverride", flags)!.Invoke(preferences, [profile]);
+        void Assert(bool condition, string text) { if (!condition) throw new Exception(text); }
+        void Edit(bool global, Action<Window, TabControl> inspect, bool commit = true)
+        {
+            Exception? failure = null;
+            window.Dispatcher.BeginInvoke(() =>
+            {
+                var dialog = Application.Current.Windows.OfType<Window>().Single(item => item.Title == "Global settings" || item.Title.StartsWith("Profile settings - "));
+                try
+                {
+                    var panel = (Panel)dialog.Content;
+                    var tabs = panel.Children.OfType<TabControl>().Single();
+                    inspect(dialog, tabs);
+                    if (commit)
+                        panel.Children.OfType<StackPanel>().Single().Children.OfType<Button>()
+                            .Single(button => Equals(button.Content, "OK")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else dialog.Close();
+                    if (dialog.IsVisible) throw new Exception("Settings failed to close.");
+                }
+                catch (Exception error) { failure = error; if (dialog.IsVisible) dialog.Close(); }
+            }, DispatcherPriority.ApplicationIdle);
+            Action("OpenSettings", global);
+            if (failure is not null) throw failure;
+        }
+        static TabItem Page(TabControl tabs, string name) => tabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, name));
+        static CheckBox Hook(TabControl tabs, string name) => ((DockPanel)Page(tabs, "Commands").Content).Children.OfType<StackPanel>().First()
+            .Children.OfType<CheckBox>().Single(item => Equals(item.Content, name));
+        void Capture(Window dialog, TabControl tabs, bool global)
+        {
+            var snapshots = Environment.GetEnvironmentVariable("KETARIN_TEST_UI_SNAPSHOTS");
+            if (snapshots is null) return;
+            Directory.CreateDirectory(snapshots);
+            var layout = (FrameworkElement)dialog.Content;
+            foreach (var (windowWidth, windowHeight) in new[] { (820, 620), (780, 560) })
+            {
+                dialog.Width = windowWidth;
+                dialog.Height = windowHeight;
+                dialog.UpdateLayout();
+                foreach (var page in tabs.Items.OfType<TabItem>())
+                {
+                    tabs.SelectedItem = page;
+                    dialog.UpdateLayout();
+                    var width = (int)Math.Ceiling(layout.ActualWidth);
+                    var height = (int)Math.Ceiling(layout.ActualHeight);
+                    Assert(page.ActualWidth > 70 && page.ActualHeight > 10, "Settings category is unusable.");
+                    if (page.Content is FrameworkElement content)
+                    {
+                        Assert(content.ActualWidth > 100 && content.ActualHeight > 100, $"Settings {page.Header} lacks space at {width}x{height}.");
+                        var bounds = content.TransformToAncestor(layout).TransformBounds(new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+                        Assert(bounds.Right <= width + 2 && bounds.Bottom <= height + 2, $"Settings {page.Header} overflows at {width}x{height}: {bounds}.");
+                    }
+                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(layout);
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                    using var file = File.Create(Path.Combine(snapshots, $"{(global ? "global" : "profile")}-{page.Header}-{windowWidth}.png"));
+                    encoder.Save(file);
+                }
+            }
+        }
+        try
+        {
+            Action("LoadBackup", profile);
+            window.Show();
+            Assert(!Effective() && Override() is null, "Automatic scripts must default to disabled.");
+            Edit(true, (dialog, tabs) =>
+            {
+                Assert(tabs.TabStripPlacement == Dock.Left && tabs.Items.OfType<TabItem>().Select(item => (string)item.Header).SequenceEqual(new[] { "General", "Appearance", "Downloads", "Connection", "Variables", "Commands", "Hotkeys", "Scheduling", "API", "Tools", "Advanced" }), "Global sidebar categories are incorrect.");
+                Capture(dialog, tabs, true);
+                Hook(tabs, "Run script hooks").IsChecked = true;
+            });
+            Assert(Effective() && Override() is null, "Global permission did not reach an inheriting profile.");
+            Edit(false, (dialog, tabs) =>
+            {
+                var names = tabs.Items.OfType<TabItem>().Select(item => (string)item.Header).ToArray();
+                Assert(tabs.TabStripPlacement == Dock.Left && names.SequenceEqual(new[] { "General", "Downloads", "Connection", "Variables", "Commands", "Advanced" }), "Profile sidebar contains global-only categories.");
+                Capture(dialog, tabs, false);
+                var inherit = Hook(tabs, "Use global script hook permission");
+                var enabled = Hook(tabs, "Run script hooks");
+                Assert(inherit.IsChecked == true && !enabled.IsEnabled && enabled.IsChecked == true, "Inherited global hook state not displayed correctly.");
+                inherit.IsChecked = false;
+                enabled.IsChecked = false;
+            });
+            Assert(!Effective() && Override() == false, "Explicit disable did not override global enable.");
+            Edit(false, (_, tabs) => Hook(tabs, "Use global script hook permission").IsChecked = true, commit: false);
+            Assert(!Effective() && Override() == false, "Cancel changed profile permission.");
+            Edit(false, (_, tabs) => Hook(tabs, "Use global script hook permission").IsChecked = true);
+            Assert(Effective() && Override() is null, "Reset to global failed.");
+            Edit(true, (_, tabs) => Hook(tabs, "Run script hooks").IsChecked = false);
+            Edit(false, (_, tabs) => { Hook(tabs, "Use global script hook permission").IsChecked = false; Hook(tabs, "Run script hooks").IsChecked = true; });
+            Assert(Effective() && Override() == true, "Explicit enable did not override global disable.");
+
+            var loaded = preferenceType.GetMethod("Load", api)!.Invoke(null, null)!;
+            Assert((bool?)preferenceType.GetMethod("HookOverride", flags)!.Invoke(loaded, [profile.ToUpperInvariant()]) == true, "Profile override was not persisted case-insensitively.");
+            var legacy = Activator.CreateInstance(preferenceType)!;
+            preferenceType.GetProperty("HookWorkspaces")!.SetValue(legacy, new[] { profile });
+            Assert((bool?)preferenceType.GetMethod("HookOverride", flags)!.Invoke(legacy, [profile]) == true, "Legacy trust not preserved.");
+            preferenceType.GetMethod("SetHookOverride", flags)!.Invoke(legacy, [profile, false]);
+            Assert((bool?)preferenceType.GetMethod("HookOverride", flags)!.Invoke(legacy, [profile]) == false, "Legacy trust could not be turned off.");
+            preferenceType.GetMethod("SetHookOverride", flags)!.Invoke(legacy, [profile, null]);
+            Assert(preferenceType.GetMethod("HookOverride", flags)!.Invoke(legacy, [profile]) is null, "Clearing legacy trust did not restore inheritance.");
+
+            var imported = Path.Combine(folder, "imported-profile.xml");
+            var scripted = new XDocument(new XElement("Jobs", new XElement("ApplicationJob", new XElement("ExecuteCommand", "echo test"))));
+            Action("RegisterImportedProfile", scripted, imported);
+            Assert((bool?)preferenceType.GetMethod("HookOverride", flags)!.Invoke(preferences, [imported]) == false, "Imported script profile was not blocked.");
+            var second = Path.Combine(folder, "sort-second.xml");
+            new XDocument(new XElement("Jobs", new XElement("ApplicationJob", new XElement("Name", "Second")))).Save(second);
+            var jobs = (DataGrid)window.FindName("Jobs");
+            void SortBy(string header, System.ComponentModel.ListSortDirection direction)
+            {
+                var column = jobs.Columns.Single(item => Equals(item.Header, header));
+                for (int i = 0; i < 2 && column.SortDirection != direction; i++)
+                    Action("SortJobs", jobs, new DataGridSortingEventArgs(column));
+                Assert(column.SortDirection == direction, $"Could not sort {header} {direction}.");
+            }
+            void CheckSort(string header, System.ComponentModel.ListSortDirection direction)
+                => Assert(jobs.Columns.Single(item => Equals(item.Header, header)).SortDirection == direction, $"Profile lost {header} {direction}.");
+            SortBy("Category", System.ComponentModel.ListSortDirection.Descending);
+            Action("LoadBackup", second);
+            SortBy("Last updated", System.ComponentModel.ListSortDirection.Ascending);
+            Action("LoadBackup", profile);
+            CheckSort("Category", System.ComponentModel.ListSortDirection.Descending);
+            Action("LoadBackup", second);
+            CheckSort("Last updated", System.ComponentModel.ListSortDirection.Ascending);
+            var persistedPrefs = preferenceType.GetMethod("Load", api)!.Invoke(null, null)!;
+            var sortFor = preferenceType.GetMethod("SortFor", flags)!;
+            var persistedSort = sortFor.Invoke(persistedPrefs, [profile.ToUpperInvariant()])!;
+            Assert((string)persistedSort.GetType().GetProperty("Column")!.GetValue(persistedSort)! == "BuiltIn:Category"
+                && (bool)persistedSort.GetType().GetProperty("Descending")!.GetValue(persistedSort)!, "Profile sort did not persist across restart.");
+
+            Console.WriteLine("PASS: settings sidebar, script permission inheritance, profile sort isolation and persistence.");
+        }
+        finally { type.GetField("dirty", flags)!.SetValue(window, false); window.Close(); }
+    }
+
     private static void VerifyResponsiveUi(App app, string folder)
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -329,26 +500,26 @@ internal static class Program
             Exception? settingsError = null;
             main.Dispatcher.BeginInvoke(() =>
             {
-                var dialog = Application.Current.Windows.Cast<Window>().Single(item => item.Title == "Ketarin settings");
+                var dialog = Application.Current.Windows.Cast<Window>().Single(item => (item.Title == "Global settings" || item.Title.StartsWith("Profile settings - ")));
                 try
                 {
                     var layout = (Panel)dialog.Content;
                     var settingsTabs = layout.Children.OfType<TabControl>().Single();
-                    dialog.Width = 500;
-                    dialog.Height = 460;
+                    dialog.Width = 780;
+                    dialog.Height = 560;
                     settingsTabs.SelectedItem = settingsTabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, "Commands"));
-                    Layout(layout, 480, 420);
+                    Layout(layout, 760, 520);
                     var command = (DockPanel)((TabItem)settingsTabs.SelectedItem).Content;
                     var host = command.Children.OfType<ContentControl>().Last();
                     var pane = (DockPanel)host.Content;
                     var toolbar = pane.Children.OfType<WrapPanel>().Single();
                     foreach (FrameworkElement child in toolbar.Children) Within(child, toolbar, "Command toolbar");
-                    Capture(layout, "settings-commands-480", 480, 420, 1);
-                    settingsTabs.SelectedItem = settingsTabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, "Plugins"));
-                    Layout(layout, 480, 420);
-                    Capture(layout, "settings-plugins-480", 480, 420, 1);
+                    Capture(layout, "settings-commands-760", 760, 520, 1);
+                    settingsTabs.SelectedItem = settingsTabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, "Tools"));
+                    Layout(layout, 760, 520);
+                    Capture(layout, "settings-tools-760", 760, 520, 1);
                     settingsTabs.SelectedItem = settingsTabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, "Connection"));
-                    Layout(layout, 480, 420);
+                    Layout(layout, 760, 520);
                     var connection = (StackPanel)((ScrollViewer)((TabItem)settingsTabs.SelectedItem).Content).Content;
                     var password = connection.Children.OfType<PasswordBox>().Single();
                     if (!Equals(password.Background, app.Resources["Surface"]) || !Equals(password.Foreground, app.Resources["Text"]))
@@ -748,6 +919,8 @@ internal static class Program
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var starts = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var blockHead = false;
+        var planningEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var planningRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         async Task Serve(System.Net.Sockets.TcpClient connection)
         {
             using (connection)
@@ -762,6 +935,11 @@ internal static class Program
                 var name = line.Split(' ')[1].TrimStart('/');
                 if (!head)
                     starts.Enqueue(name);
+                if (name == "B.bin" && head && !planningRelease.Task.IsCompleted)
+                {
+                    planningEntered.TrySetResult();
+                    await planningRelease.Task.WaitAsync(timeout.Token);
+                }
                 if (name == "A.bin" && (blockHead ? head : !head))
                 {
                     entered.TrySetResult();
@@ -786,8 +964,9 @@ internal static class Program
         });
         var window = new MainWindow { ShowActivated = false, ShowInTaskbar = false, Left = -20000, Top = -20000,
             WindowStartupLocation = WindowStartupLocation.Manual };
-        object? Invoke(string name, params object?[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, args);
-        T Field<T>(string name) => (T)typeof(MainWindow).GetField(name, flags)!.GetValue(window)!;
+        var session = window;
+        object? Invoke(string name, params object?[] args) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(session, args);
+        T Field<T>(string name) => (T)typeof(MainWindow).GetField(name, flags)!.GetValue(session)!;
         void Wait(Task task)
         {
             var awaited = task.WaitAsync(timeout.Token);
@@ -800,19 +979,41 @@ internal static class Program
         try
         {
             Field<DispatcherTimer>("scheduleTimer").Stop();
-            var path = Path.Combine(folder, "priority.xml");
+            var useSecondary = Environment.GetEnvironmentVariable("KETARIN_TEST_WORKER_ICONS") == "1";
+            var path = Path.Combine(folder, useSecondary ? "priority.db" : "priority.xml");
             var names = new[] { "A", "B", "C", "D" };
-            new XDocument(new XElement("Jobs", new XElement("DownloadSettings", new XElement("ThreadCount", 1), new XElement("RetryCount", 0)),
+            var fixture = new XDocument(new XElement("Jobs", new XElement("DownloadSettings", new XElement("ThreadCount", 1), new XElement("RetryCount", 0)),
                 names.Select(name => new XElement("ApplicationJob", new XAttribute("Guid", Guid.NewGuid()),
                     new XElement("Name", name), new XElement("FixedDownloadUrl", $"http://127.0.0.1:{port}/{name}.bin"),
-                    new XElement("TargetPath", Path.Combine(folder, name + ".bin")))))).Save(path);
-            window.Show();
-            Invoke("LoadBackup", path);
+                    new XElement("TargetPath", name == "B" ? folder + Path.DirectorySeparatorChar : Path.Combine(folder, name + ".bin"))))));
+            if (useSecondary)
+            {
+                var save = Assembly.Load("Ketarin.Core").GetType("BackupFile")!.GetMethod("Save", BindingFlags.Static | BindingFlags.NonPublic)!;
+                save.Invoke(null, new object?[] { fixture, path, null });
+                var firstPath = Path.Combine(folder, "first.db");
+                save.Invoke(null, new object?[] { new XDocument(new XElement("Jobs")), firstPath, null });
+                window.Show();
+                Invoke("LoadBackup", firstPath);
+                Invoke("ShowDashboard");
+                Field<HashSet<string>>("profilePaths").Add(path);
+                Invoke("RefreshProfiles");
+                var profiles = Field<System.Collections.IDictionary>("profileRows");
+                Invoke("OpenProfileRow", new Button { Tag = profiles[path] }, new RoutedEventArgs(Button.ClickEvent));
+                session = Field<MainWindow>("displayedSession");
+                if (session is null || ReferenceEquals(session, window)) throw new Exception("Secondary profile was not opened.");
+            }
+            else fixture.Save(path);
+            if (!useSecondary) { window.Show(); Invoke("LoadBackup", path); }
             var grid = Field<DataGrid>("Jobs");
             var ordered = (Array)Invoke("JobsInSortOrder")!;
             if (ordered.Length != 4) throw new Exception("Priority fixture did not load all jobs.");
             run = (Task)Invoke("UpdateRowsAsync", ordered, false, false, false, false, true, false, true)!;
             Wait(entered.Task);
+            var activeProfile = typeof(MainWindow).GetProperty("ActiveProfileRow", flags)!.GetValue(session)!;
+            string Phase() => (string)activeProfile.GetType().GetProperty("ProgressText")!.GetValue(activeProfile)!;
+            int Completed() => (int)activeProfile.GetType().GetProperty("Completed")!.GetValue(activeProfile)!;
+            if (planningEntered.Task.IsCompleted || !Phase().StartsWith("Updating") || Completed() != 0)
+                throw new Exception("First job did not begin transfer before later destination lookup: " + Phase());
             void Select(string name)
             {
                 grid.UnselectAll();
@@ -827,47 +1028,110 @@ internal static class Program
             prioritize.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             if (!starts.SequenceEqual(new[] { "A.bin" })) throw new Exception("Priority interrupted the active download.");
             release.TrySetResult();
+            Wait(planningEntered.Task);
+            if (Completed() != 2 || !starts.SequenceEqual(new[] { "A.bin", "D.bin" }))
+                throw new Exception("Completed jobs did not report before the slow later lookup: " + Phase());
+            planningRelease.TrySetResult();
             Wait(run);
             if (!starts.SequenceEqual(new[] { "A.bin", "D.bin", "B.bin", "C.bin" }))
                 throw new Exception("Actual HTTP transfer order was not prioritized: " + string.Join(", ", starts));
             if (names.Any(name => !File.Exists(Path.Combine(folder, name + ".bin"))))
                 throw new Exception("A queued job did not complete.");
+            void VerifyIcons(string expectedResult, string expectedBadge)
+            {
+                var icons = typeof(MainWindow).Assembly.GetType("Ketarin.Desktop.JobIcons")!;
+                var kind = typeof(MainWindow).Assembly.GetType("Ketarin.Desktop.JobIndicator")!;
+                var expected = icons.GetMethod("Get", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null,
+                    new object?[] { Enum.Parse(kind, expectedBadge), null });
+                foreach (var row in grid.Items.Cast<object>())
+                {
+                    var result = row.GetType().GetProperty("Result")!.GetValue(row);
+                    var icon = row.GetType().GetProperty("Icon")!.GetValue(row);
+                    grid.ScrollIntoView(row, grid.Columns[0]);
+                    grid.UpdateLayout();
+                    var cell = grid.Columns[0].GetCellContent(row);
+                    Image? FindIcon(DependencyObject? node)
+                    {
+                        if (node is null) return null;
+                        if (node is Image image) return image;
+                        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                            if (FindIcon(VisualTreeHelper.GetChild(node, i)) is { } found) return found;
+                        return null;
+                    }
+                    var displayed = FindIcon(cell);
+                    if (displayed is null || !ReferenceEquals(displayed.Source, expected))
+                        throw new Exception($"Actual icon for {row.GetType().GetProperty("Name")!.GetValue(row)} did not match {expectedBadge}.");
+                    if (!Equals(result, expectedResult) || !ReferenceEquals(icon, expected))
+                        throw new Exception($"Expected {expectedResult} with {expectedBadge}, got {result} for {row.GetType().GetProperty("Name")!.GetValue(row)}.");
+                }
+            }
+            VerifyIcons("Downloaded update", "Downloaded");
+            if (!Phase().StartsWith("Finished") || Completed() != 4)
+                throw new Exception("Completed update progress was incorrect: " + Phase());
             Select("D");
             if (prioritize.IsEnabled) throw new Exception("Completed batch left the priority menu enabled.");
+            starts.Clear();
+            if (useSecondary)
+            {
+                typeof(MainWindow).GetMethod("ShowDashboard", flags)!.Invoke(window, null);
+                var dashboardRun = typeof(MainWindow).GetMethod("RunDashboardProfileAsync", flags, null,
+                    new[] { activeProfile.GetType(), typeof(bool) }, null)!;
+                run = (Task)dashboardRun.Invoke(window, new object[] { activeProfile, false })!;
+                Wait(run);
+                typeof(MainWindow).GetMethod("DisplayProfileSession", flags)!.Invoke(window, new object[] { session });
+            }
+            else
+            {
+                run = (Task)Invoke("UpdateRowsAsync", ordered, false, false, false, false, true, false, true)!;
+                Wait(run);
+            }
+            VerifyIcons("Download check complete", "Success");
+            // A GET may be used to inspect metadata, even when no new file is saved.
 
-            // Use the exact same menu while Check All is in progress. Only D
-            // should transfer; A and the other jobs remain check-only.
+            // Check All supports ordinary priority without changing the operation.
             starts.Clear();
             blockHead = true;
             entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             run = (Task)Invoke("CheckJobsAsync", ordered, "No jobs", false)!;
             Wait(entered.Task);
-            var switchMode = Field<MenuItem>("PrioritizeAsAction");
+            if (typeof(MainWindow).GetField("PrioritizeAsAction", flags) is not null)
+                throw new Exception("Cross-operation priority menu is still present.");
             Select("A");
-            if (switchMode.IsEnabled) throw new Exception("An active check was eligible to change operation.");
+            if (prioritize.IsEnabled) throw new Exception("Active checks were eligible for priority.");
             Select("D");
-            if (!switchMode.IsEnabled) throw new Exception("Pending check could not be prioritized as a download.");
-            Field<MenuItem>("PrioritizeForceAction").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if (!prioritize.IsEnabled) throw new Exception("Pending check was not eligible for priority.");
+            prioritize.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             release.TrySetResult();
             Wait(run);
-            if (!starts.SequenceEqual(new[] { "D.bin" }))
-                throw new Exception("A check batch did not download exactly the force-prioritized job: " + string.Join(", ", starts));
+            if (!starts.IsEmpty) throw new Exception("Prioritizing a check unexpectedly downloaded a package.");
             Select("D");
-            if (switchMode.IsEnabled) throw new Exception("Completed batch left cross-operation priority enabled.");
+            if (prioritize.IsEnabled) throw new Exception("Completed check left priority enabled.");
+
+            // Successful metadata reuse can have no file at the newly resolved target.
+            var selectedRow = grid.SelectedItem;
+            var report = typeof(MainWindow).GetMethod("ReportBatchResult", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var indicator = selectedRow.GetType().GetProperty("Indicator", flags)!;
+            report.Invoke(null, new object?[] { selectedRow, "Download check complete", null });
+            if (indicator.GetValue(selectedRow)?.ToString() != "Success")
+                throw new Exception("Unchanged download without a new output did not show success.");
+            report.Invoke(null, new object?[] { selectedRow, "Failed: test", null });
+            if (indicator.GetValue(selectedRow)?.ToString() != "Failure")
+                throw new Exception("Failed download did not show failure.");
             Console.WriteLine("PASS: right-click priority dispatched the selected pending job next, preserved the active transfer and completed the entire batch.");
         }
         finally
         {
+            planningRelease.TrySetResult();
             release.TrySetResult();
             if (run is { IsCompleted: false })
             {
-                (typeof(MainWindow).GetField("operation", flags)!.GetValue(window) as CancellationTokenSource)?.Cancel();
+                (typeof(MainWindow).GetField("operation", flags)!.GetValue(session) as CancellationTokenSource)?.Cancel();
                 try { Wait(run); } catch (Exception) { }
             }
             timeout.Cancel();
             // The XML fixture is disposable; closing must not prompt to save its updated state.
-            typeof(MainWindow).GetField("dirty", flags)!.SetValue(window, false);
+            typeof(MainWindow).GetField("dirty", flags)!.SetValue(session, false);
             window.Close();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
@@ -2881,7 +3145,7 @@ internal static class Program
         {
             window.Dispatcher.BeginInvoke(() =>
             {
-                var dialog = Application.Current.Windows.OfType<Window>().Single(item => item.Title == title);
+                var dialog = Application.Current.Windows.OfType<Window>().Single(item => (item.Title == title || title == "Ketarin settings" && item.Title.StartsWith("Profile settings - ")));
                 try { inspect(dialog); }
                 catch (Exception error) { dialogError ??= error; }
                 finally { if (dialog.IsVisible) dialog.Close(); }
@@ -3315,7 +3579,7 @@ internal static class Program
         {
             window.Dispatcher.BeginInvoke(() =>
             {
-                var dialog = Application.Current.Windows.OfType<Window>().Single(item => item.Title == title);
+                var dialog = Application.Current.Windows.OfType<Window>().Single(item => (item.Title == title || title == "Ketarin settings" && item.Title.StartsWith("Profile settings - ")));
                 try { act(dialog); }
                 catch (Exception error) { dialogError ??= error; }
                 finally { if (dialog.IsVisible) dialog.Close(); }
@@ -5507,13 +5771,13 @@ internal static class Program
             {
                 window.Dispatcher.BeginInvoke(() =>
                 {
-                    var dialog = Application.Current.Windows.Cast<Window>().Single(item => item.Title == "Ketarin settings");
+                    var dialog = Application.Current.Windows.Cast<Window>().Single(item => (item.Title == "Global settings" || item.Title.StartsWith("Profile settings - ")));
                     var panel = (Panel)dialog.Content;
                     var tabs = panel.Children.OfType<TabControl>().Single();
-                    var general = (StackPanel)((ScrollViewer)((TabItem)tabs.Items[0]).Content).Content;
-                    var customize = general.Children.OfType<CheckBox>().Single(item =>
-                        Equals(item.Content, "Customize global settings for this profile"));
-                    customize.IsChecked = value;
+                    var connection = (StackPanel)((ScrollViewer)tabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, "Connection")).Content).Content;
+                    var row = connection.Children.OfType<DockPanel>().Single(item => item.Children.OfType<CheckBox>().Any(c => System.Windows.Automation.AutomationProperties.GetName(c) == "RetryCount use global"));
+                    row.Children.OfType<CheckBox>().Single().IsChecked = !value;
+                    if (value) row.Children.OfType<TextBox>().Single().Text = "7";
                     var buttons = panel.Children.OfType<Panel>().SelectMany(item => item.Children.OfType<Button>());
                     buttons.Single(item => Equals(item.Content, "OK")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }, DispatcherPriority.ApplicationIdle);
@@ -5523,15 +5787,20 @@ internal static class Program
             int EffectiveRetries() => (int)((XElement)core.GetType("WorkspaceDefaults")!.GetMethod("Section", api)!
                 .Invoke(null, [workspace.Root, "DownloadSettings"])!).Element("RetryCount")!;
             SetOverride(false);
-            if (EffectiveRetries() != 2 || (int?)workspace.Root!.Element("DownloadSettings")?.Element("RetryCount") != 7)
-                throw new Exception("Inheritance did not apply while preserving the previous profile override.");
+            if (EffectiveRetries() != 2 || workspace.Root!.Element("DownloadSettings")?.Element("RetryCount") is not null)
+                throw new Exception("Inheritance did not apply and clear the local field override.");
             SetOverride(true);
             if (EffectiveRetries() != 7)
-                throw new Exception("Reenabling profile customization replaced its saved retry count with the global default.");
+                throw new Exception("The explicit retry override did not take effect.");
             var reopened = (XDocument)storage.GetMethod("Open", api)!.Invoke(null, [profile])!;
             if ((int?)reopened.Root!.Element("DownloadSettings")?.Element("RetryCount") != 7
-                || (bool?)reopened.Root.Attribute(overrideName) != true)
+                || (bool?)reopened.Root.Attribute(XName.Get("individualSettings", "urn:ketarin:rewrite")) != true)
                 throw new Exception("The reenabled customization was not persisted.");
+            if (Environment.GetEnvironmentVariable("KETARIN_TEST_SETTINGS_INHERITANCE") == "1")
+            {
+                Console.WriteLine("PASS: profile settings dialog applies individual inheritance and persists override changes.");
+                return;
+            }
 
             var desktopView = (XElement)Action("CapturePortableDesktopView")!;
             desktopView.SetAttributeValue("Theme", "Dark");
@@ -5647,11 +5916,11 @@ internal static class Program
                 throw new Exception("An enabled profile variable did not override the shared global.");
 
             var beforeScript = ((XElement)snapshot.Invoke(null, [scopedJob, false])!).Element("GlobalVariables")!;
-            applyScript.Invoke(null, [custom, beforeScript, new XElement("GlobalVariables", Entry("scope", "profile-hook"))]);
+            applyScript.Invoke(null, [custom, beforeScript, new XElement("GlobalVariables", Entry("scope", "profile-hook")), null]);
             if (Column(custom, "{scope}") != "profile-hook" || Column(Reopen(inheritedPath), "{scope}") != "shared")
                 throw new Exception("Saving a profile override from a hook changed the shared value or failed to update the profile.");
             var afterScript = ((XElement)snapshot.Invoke(null, [scopedJob, false])!).Element("GlobalVariables")!;
-            applyScript.Invoke(null, [custom, afterScript, new XElement("GlobalVariables")]);
+            applyScript.Invoke(null, [custom, afterScript, new XElement("GlobalVariables"), null]);
             if (Column(custom, "{scope}") != "shared")
                 throw new Exception("Removing a profile override did not reveal the shared value.");
             save.Invoke(null, [custom, customPath, null]);
@@ -6396,7 +6665,7 @@ internal static class Program
                 {
                     window.Dispatcher.BeginInvoke(() =>
                     {
-                        var dialog = Application.Current.Windows.Cast<Window>().Single(item => item.Title == "Ketarin settings");
+                        var dialog = Application.Current.Windows.Cast<Window>().Single(item => (item.Title == "Global settings" || item.Title.StartsWith("Profile settings - ")));
                         var panel = (DockPanel)dialog.Content;
                         var tabs = panel.Children.OfType<TabControl>().Single();
                         var connection = (StackPanel)((ScrollViewer)tabs.Items.OfType<TabItem>()

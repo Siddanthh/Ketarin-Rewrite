@@ -51,7 +51,15 @@ public partial class MainWindow
             return;
         TryAction(() =>
         {
-            JobTemplate.Refresh(row.Xml, BackupFile.Open(picker.FileName));
+            var replacement = new XElement(row.Xml);
+            JobTemplate.Refresh(replacement, BackupFile.Open(picker.FileName));
+            if (backupPath is not null && !XNode.DeepEquals(row.Xml, replacement) && HasAutomaticHooks(replacement))
+            {
+                ReviewImportedHooks(backupPath);
+                SavePreferences();
+            }
+            row.Xml.ReplaceAttributes(replacement.Attributes());
+            row.Xml.ReplaceNodes(replacement.Nodes());
             SetDirty();
             RefreshJobs(row.Xml);
             Status.Text = "Job refreshed from its template";
@@ -139,6 +147,11 @@ public partial class MainWindow
         }
 
         var stagedJobs = staged.Elements().ToArray();
+        if (backupPath is not null && stagedJobs.Where((job, index) => index >= originals.Length || !XNode.DeepEquals(job, originals[index])).Any(HasAutomaticHooks))
+        {
+            ReviewImportedHooks(backupPath);
+            SavePreferences();
+        }
         for (var index = 0; index < originals.Length; index++)
             if (!XNode.DeepEquals(originals[index], stagedJobs[index]))
                 originals[index].ReplaceWith(stagedJobs[index]);
@@ -275,6 +288,7 @@ public partial class MainWindow
             copy.SetElementValue("CanBeShared", true);
             copy.Element("PreviousLocation")?.Remove();
             copy.Element("PreviousRelativeLocation")?.Remove();
+            copy.Attribute(DownloadVersions.RollbackAttribute)?.Remove();
             copy.Elements().Where(element => element.Name.LocalName is DownloadVersions.HistoryName or "DownloadedVersion" or "PriorDownloadVersion" or "PriorDownloadFile").Remove();
             backup.Root!.Add(copy);
             lastPasted = copy;

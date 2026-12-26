@@ -9,12 +9,12 @@ namespace Ketarin.Desktop;
 public partial class MainWindow
 {
     private bool RunDownloadHooks => backupPath is not null
-        && preferences.HookWorkspaces.Contains(backupPath, StringComparer.OrdinalIgnoreCase);
+        && (preferences.HookOverride(backupPath) ?? preferences.GlobalRunDownloadHooks);
 
     private void AttachWorkspaceProxy(XDocument document, string? path)
     {
         System.Net.IWebProxy? proxy = null;
-        if (path is not null && document.Root is { } root && WorkspaceDefaults.IsCustomized(root)
+        if (path is not null && document.Root is { } root && (WorkspaceDefaults.UsesIndividualOverrides(root) || WorkspaceDefaults.IsCustomized(root))
             && preferences.ProfileProxies.TryGetValue(path, out var configured))
         {
             try { proxy = DesktopProxy.Create(configured); }
@@ -57,17 +57,27 @@ public partial class MainWindow
     private void OpenSettingsCore(bool global, bool showVariables)
     {
         var profileRoot = backup.Root!;
-        var customized = !global && WorkspaceDefaults.IsCustomized(profileRoot);
-        var root = global ? GlobalSettings() : new XElement("WorkspaceSettings",
-            WorkspaceSettingSections.Select(name => (customized ? null : profileRoot.Element(name))
-                ?? WorkspaceDefaults.Section(profileRoot, name)).OfType<XElement>().Select(section => new XElement(section)));
+        var globalRoot = GlobalSettings();
+        var globalDownloads = globalRoot.Element("DownloadSettings") ?? new XElement("DownloadSettings");
+        var root = global ? globalRoot : new XElement("WorkspaceSettings", WorkspaceSettingSections.Select(name => WorkspaceDefaults.Section(profileRoot, name)).OfType<XElement>().Select(section => new XElement(section)));
+        var localDownloads = !global && WorkspaceDefaults.IsSectionOverridden(profileRoot, "DownloadSettings")
+            ? new XElement(profileRoot.Element("DownloadSettings") ?? new XElement("DownloadSettings")) : new XElement("DownloadSettings");
+        if (!global && !WorkspaceDefaults.UsesIndividualOverrides(profileRoot) && WorkspaceDefaults.IsSectionOverridden(profileRoot, "DownloadSettings"))
+        {
+            foreach (var field in ConnectionFields)
+                if (localDownloads.Element(field.Name) is null && DownloadOptions.Read(globalDownloads, field.Name, field.Default, field.Min, field.Max) != field.Default)
+                    localDownloads.SetElementValue(field.Name, field.Default);
+            foreach (var (key, fallback) in new[] { ("UpdateAtStartup", false), ("CreateDatabaseBackups", true), ("AvoidDownloadingNonBinaryFiles", true), ("VerifyDownloadIntegrity", true), ("ProtectUnrecognizedOutputs", true), ("DetailedNetworkLogging", false) })
+                if (localDownloads.Element(key) is null && DownloadOptions.ReadFlag(globalDownloads, key, fallback) != fallback) localDownloads.SetElementValue(key, fallback);
+            if (localDownloads.Element("DefaultUserAgent") is null && !string.IsNullOrEmpty((string?)globalDownloads.Element("DefaultUserAgent"))) localDownloads.SetElementValue("DefaultUserAgent", "");
+        }
         var original = root.Element("DownloadSettings");
         var settings = new XElement(original ?? new XElement("DownloadSettings"));
-        var tabs = new TabControl();
-        StackPanel AddTab(string header)
+        var tabs = new TabControl { TabStripPlacement = Dock.Left };
+        StackPanel AddTab(string header, bool visible = true)
         {
             var panel = new StackPanel { Margin = new Thickness(14) };
-            tabs.Items.Add(new TabItem { Header = header, Content = new ScrollViewer { Content = panel } });
+            if (visible) tabs.Items.Add(new TabItem { Header = header, Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } });
             return panel;
         }
         static CheckBox Toggle(StackPanel parent, string label, bool enabled)
@@ -77,21 +87,34 @@ public partial class MainWindow
             return checkbox;
         }
 
+        void SelectPage(string name) => tabs.SelectedItem = tabs.Items.OfType<TabItem>().First(item => Equals(item.Header, name));
+        var fieldOverrides = new Dictionary<string, (CheckBox Inherit, Func<object?> Read)>();
+        void InheritField(StackPanel panel, string key, FrameworkElement control, Func<object?> read, Action showGlobal)
+        {
+            if (global) return;
+            panel.Children.Remove(control);
+            var inherit = new CheckBox { Content = "Use global", IsChecked = localDownloads.Element(key) is null, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 0, 4) };
+            System.Windows.Automation.AutomationProperties.SetName(inherit, key + " use global");
+            var row = new DockPanel(); DockPanel.SetDock(inherit, Dock.Right); row.Children.Add(inherit); row.Children.Add(control); panel.Children.Add(row);
+            void Refresh() { control.IsEnabled = inherit.IsChecked != true; if (!control.IsEnabled) showGlobal(); }
+            inherit.Checked += (_, _) => Refresh(); inherit.Unchecked += (_, _) => Refresh(); Refresh();
+            fieldOverrides.Add(key, (inherit, read));
+        }
+        void InheritFlag(StackPanel panel, string key, CheckBox control, bool fallback) => InheritField(panel, key, control, () => control.IsChecked == true, () => control.IsChecked = DownloadOptions.ReadFlag(globalDownloads, key, fallback));
         var general = AddTab("General");
-        var customize = global ? null : Toggle(general, "Customize global settings for this profile", customized);
-        if (!global)
-            general.Children.Add(new TextBlock
-            {
-                Text = "Customize downloads, command hooks, custom columns, snippets and proxy for this profile. Saved overrides are inactive while customization is off.",
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            });
+        var appearance = AddTab("Appearance", global);
+        var downloads = AddTab("Downloads");
         var startup = Toggle(general, "Update on startup", DownloadOptions.UpdateOnStartup(settings));
-        var remember = Toggle(general, "Remember window position and size", RememberWindow.IsChecked);
-        var website = Toggle(general, "Open a job’s website on double-click", OpenWebsiteOnDoubleClick.IsChecked);
+        InheritFlag(general, "UpdateAtStartup", startup, false);
+        var remember = Toggle(appearance, "Remember window position and size", RememberWindow.IsChecked);
+        var website = Toggle(appearance, "Open a job's website on double-click", OpenWebsiteOnDoubleClick.IsChecked);
         var tray = Toggle(general, "Minimize to tray", MinimizeToTray.IsChecked);
-        var showAdvancedXml = Toggle(general, "Show Advanced XML in the job editor", preferences.ShowAdvancedJobXml);
-        var maximizeVariables = Toggle(general, "Maximize when opening the variable editor", preferences.MaximizeVariableEditor);
-        var cachePages = global ? Toggle(general, "Cache fetched pages", preferences.CacheFetchedPages) : null;
+        tray.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
+        var showAdvancedXml = Toggle(appearance, "Show Advanced XML in the job editor", preferences.ShowAdvancedJobXml);
+        var maximizeVariables = Toggle(appearance, "Maximize when opening the variable editor", preferences.MaximizeVariableEditor);
+        var theme = new ComboBox { ItemsSource = Enum.GetValues<Appearance>(), SelectedItem = (Application.Current as App)?.CurrentAppearance ?? Appearance.Black, Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+        appearance.Children.Insert(0, theme); appearance.Children.Insert(0, new Label { Content = "Theme" });
+        var cachePages = global ? Toggle(downloads, "Cache fetched pages", preferences.CacheFetchedPages) : null;
         if (cachePages is not null) cachePages.ToolTip = "Reuse identical GET responses within a job run or variable editor session. Load always fetches a fresh page.";
         TextBox? profileCache = null;
         if (global)
@@ -104,39 +127,51 @@ public partial class MainWindow
         }
         var backups = Toggle(general, "Create automatic database backups",
             DownloadOptions.ReadFlag(settings, "CreateDatabaseBackups", fallback: true));
-        var rejectHtml = Toggle(general, "Skip HTML responses when downloading packages",
+        InheritFlag(general, "CreateDatabaseBackups", backups, true);
+        var rejectHtml = Toggle(downloads, "Skip HTML responses when downloading packages",
             DownloadOptions.ReadFlag(settings, "AvoidDownloadingNonBinaryFiles", fallback: true));
-        var verifyIntegrity = Toggle(general, "Verify integrity of downloaded files", DownloadOptions.ReadFlag(settings, "VerifyDownloadIntegrity", true));
+        InheritFlag(downloads, "AvoidDownloadingNonBinaryFiles", rejectHtml, true);
+        var verifyIntegrity = Toggle(downloads, "Verify integrity of downloaded files", DownloadOptions.ReadFlag(settings, "VerifyDownloadIntegrity", true));
         verifyIntegrity.ToolTip = "Compare existing files with their saved SHA-256. Turning this off skips automatic integrity comparisons; explicit source checksums and new download verification still apply.";
-        var protectOutputs = Toggle(general, "Prevent overwriting unrecognized files", DownloadOptions.ReadFlag(settings, "ProtectUnrecognizedOutputs", true));
+        InheritFlag(downloads, "VerifyDownloadIntegrity", verifyIntegrity, true);
+        var protectOutputs = Toggle(downloads, "Prevent overwriting unrecognized files", DownloadOptions.ReadFlag(settings, "ProtectUnrecognizedOutputs", true));
         protectOutputs.ToolTip = "When off, a download may replace an existing unrecognized file at its configured destination. Other jobs' files and destination conflicts remain protected.";
+        InheritFlag(downloads, "ProtectUnrecognizedOutputs", protectOutputs, true);
+        var jobList = general;
+        jobList.Children.Add(new Separator { Margin = new Thickness(0, 12, 0, 6) });
         var columns = new XElement(root.Element("CustomColumns") ?? new XElement("CustomColumns"));
         var editColumns = new Button { Content = "Edit custom columns…", HorizontalAlignment = HorizontalAlignment.Left };
-        general.Children.Add(editColumns);
+        var inheritColumns = global ? null : Toggle(jobList, "Use global custom columns", !WorkspaceDefaults.IsSectionOverridden(profileRoot, "CustomColumns"));
+        jobList.Children.Add(editColumns);
+        if (inheritColumns is not null) { void Refresh() => editColumns.IsEnabled = inheritColumns.IsChecked != true; inheritColumns.Checked += (_, _) => Refresh(); inheritColumns.Unchecked += (_, _) => Refresh(); Refresh(); }
 
         var connection = AddTab("Connection");
         var inputs = ConnectionFields.Select(field =>
         {
-            connection.Children.Add(new Label { Content = $"{field.Label} ({field.Min}–{field.Max})" });
+            var panel = field.Name is "ThreadCount" or "SegmentCount" ? downloads : connection;
+            panel.Children.Add(new Label { Content = $"{field.Label} ({field.Min}–{field.Max})" });
             var value = DownloadOptions.Read(settings, field.Name, field.Default, field.Min, field.Max);
             var input = new TextBox { Text = value.ToString(), Width = 105, HorizontalAlignment = HorizontalAlignment.Left };
-            connection.Children.Add(input);
+            panel.Children.Add(input);
+            InheritField(panel, field.Name, input, () => int.Parse(input.Text), () => input.Text = DownloadOptions.Read(globalDownloads, field.Name, field.Default, field.Min, field.Max).ToString());
             return input;
         }).ToArray();
         TextBox? bandwidth = null;
         if (global)
         {
-            connection.Children.Add(new Label { Content = "Download speed limit (KiB/s, 0 = unlimited)" });
+            downloads.Children.Add(new Label { Content = "Download speed limit (KiB/s, 0 = unlimited)" });
             bandwidth = new TextBox { Text = preferences.DownloadLimitKiB.ToString(), Width = 105, HorizontalAlignment = HorizontalAlignment.Left };
-            connection.Children.Add(bandwidth);
+            downloads.Children.Add(bandwidth);
         }
         connection.Children.Add(new Label { Content = "Default User-Agent" });
         var agent = new TextBox { Text = (string?)original?.Element("DefaultUserAgent") ?? "" };
         connection.Children.Add(agent);
+        InheritField(connection, "DefaultUserAgent", agent, () => agent.Text.Trim(), () => agent.Text = (string?)globalDownloads.Element("DefaultUserAgent") ?? "");
         var detailedNetworkLogging = Toggle(connection, "Detailed network diagnostics in log",
             DownloadOptions.ReadFlag(settings, "DetailedNetworkLogging", false));
+        InheritFlag(connection, "DetailedNetworkLogging", detailedNetworkLogging, false);
         ProxyPreferences? localProxy = null;
-        var hasProxyOverride = !global && backupPath is not null && preferences.ProfileProxies.TryGetValue(backupPath, out localProxy);
+        var hasProxyOverride = !global && backupPath is not null && (WorkspaceDefaults.UsesIndividualOverrides(profileRoot) || WorkspaceDefaults.IsCustomized(profileRoot)) && preferences.ProfileProxies.TryGetValue(backupPath, out localProxy);
         var proxyOverride = global ? null : Toggle(connection, "Use a different proxy for this profile", hasProxyOverride);
         var currentProxy = hasProxyOverride ? localProxy : preferences.HttpProxy;
         connection.Children.Add(new Label { Content = "HTTP proxy address (blank uses system settings)" });
@@ -151,7 +186,7 @@ public partial class MainWindow
         proxyPassword.PasswordChanged += (_, _) => passwordChanged = true;
         connection.Children.Add(proxyPassword);
         CheckBox? clear = null;
-        if (!string.IsNullOrEmpty(currentProxy?.ProtectedPassword))
+        if (!string.IsNullOrEmpty(currentProxy?.ProtectedPassword) || !global && !string.IsNullOrEmpty(preferences.HttpProxy?.ProtectedPassword))
         {
             clear = new CheckBox { Content = "Clear saved proxy password", Margin = new Thickness(0, 5, 0, 0) };
             clear.Checked += (_, _) => { proxyPassword.Clear(); passwordChanged = true; proxyPassword.IsEnabled = false; };
@@ -159,7 +194,7 @@ public partial class MainWindow
             connection.Children.Add(clear);
         }
 
-        var globals = new TabItem { Header = global ? "Global variables" : "Profile variables" };
+        var globals = new TabItem { Header = "Variables" };
         tabs.Items.Add(globals);
 
         var commands = new StackPanel();
@@ -178,17 +213,12 @@ public partial class MainWindow
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
             });
         }
-        var hooks = Toggle(commands, "Run script hooks for this workspace", RunDownloadHooks);
-        commands.Children.Remove(hooks);
-        if (!global)
-            general.Children.Add(hooks);
-        commands.Children.Add(new TextBlock
-        {
-            Text = global ? "Profiles run these default commands only when script hooks are enabled for that profile."
-                : backupPath is null ? "Save the workspace before enabling its hooks."
-                : "Allows this workspace’s download scripts to run during manual updates. Only enable this for workspaces you trust.",
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
-        });
+        var hooks = Toggle(commands, "Run script hooks", global ? preferences.GlobalRunDownloadHooks : RunDownloadHooks);
+        var inheritHooks = global ? null : Toggle(commands, "Use global script hook permission", backupPath is null || preferences.HookOverride(backupPath) is null);
+        if (inheritHooks is not null) { void Refresh() { hooks.IsEnabled = inheritHooks.IsChecked != true; if (!hooks.IsEnabled) hooks.IsChecked = preferences.GlobalRunDownloadHooks; } inheritHooks.Checked += (_, _) => Refresh(); inheritHooks.Unchecked += (_, _) => Refresh(); Refresh(); }
+        hooks.ToolTip = "Only enable automatic commands for trusted profiles.";
+        var inheritCommands = global ? null : Toggle(commands, "Use global commands", !WorkspaceDefaults.IsSectionOverridden(profileRoot, "GlobalHooks"));
+        var inheritSnippets = global ? null : Toggle(commands, "Use global snippets", !WorkspaceDefaults.IsSectionOverridden(profileRoot, "Snippets"));
         var originalSnippets = root.Element("Snippets");
         var snippets = new XElement(originalSnippets ?? new XElement("Snippets"));
         var globalCommandVariables = global ? SharedVariables.Read() : null;
@@ -217,7 +247,9 @@ public partial class MainWindow
         var manageSnippets = new Button { Content = "Manage snippets…", HorizontalAlignment = HorizontalAlignment.Left };
         commands.Children.Add(manageSnippets);
 
-        var hotkeys = AddTab("Hotkeys");
+        if (inheritCommands is not null) { void Refresh() { foreach (UIElement child in commandLayout.Children) if (!ReferenceEquals(child, commands)) child.IsEnabled = inheritCommands.IsChecked != true; } inheritCommands.Checked += (_, _) => Refresh(); inheritCommands.Unchecked += (_, _) => Refresh(); Refresh(); }
+        if (inheritSnippets is not null) { void Refresh() => manageSnippets.IsEnabled = inheritSnippets.IsChecked != true; inheritSnippets.Checked += (_, _) => Refresh(); inheritSnippets.Unchecked += (_, _) => Refresh(); snippets.Changed += (_, _) => inheritSnippets.IsChecked = false; Refresh(); }
+        var hotkeys = AddTab("Hotkeys", global);
         hotkeys.Children.Add(new TextBlock
         {
             Text = "Select an action and press its shortcut. Hold modifiers while clicking Double-click to include them.",
@@ -263,11 +295,12 @@ public partial class MainWindow
 
         var apply = new Button { Content = "OK", IsDefault = true, MinWidth = 80 };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
-        var readApiTokens = global ? AddApiSettings(AddTab("API")) : null;
+
         var readSchedule = global ? AddScheduleSettings(AddTab("Scheduling")) : null;
-        var plugins = global ? AddTab("Plugins") : null;
+        var readApiTokens = global ? AddApiSettings(AddTab("API")) : null;
+        var plugins = global ? AddTab("Tools") : null;
         var workspace = new DockPanel { Margin = new Thickness(14) };
-        tabs.Items.Add(new TabItem { Header = "Workspace", Content = workspace });
+        tabs.Items.Add(new TabItem { Header = "Advanced", Content = workspace });
         var initialXml = new XElement(root);
         var xmlText = initialXml.ToString();
         var workspaceXml = new TextBox
@@ -276,8 +309,8 @@ public partial class MainWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top,
         };
-        var import = new Button { Content = "Import settings…", IsEnabled = operation is null };
-        var export = new Button { Content = "Export settings…" };
+        var import = new Button { Content = "Import workspace settings…", IsEnabled = operation is null };
+        var export = new Button { Content = "Export workspace settings…" };
         var workspaceActions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         workspaceActions.Children.Add(import);
         workspaceActions.Children.Add(export);
@@ -292,9 +325,14 @@ public partial class MainWindow
         DockPanel.SetDock(actions, Dock.Bottom);
         layout.Children.Add(actions);
         layout.Children.Add(tabs);
+        var pageOrder = new[] { "General", "Appearance", "Downloads", "Connection", "Variables", "Commands", "Hotkeys", "Scheduling", "API", "Tools", "Advanced" };
+        var orderedPages = tabs.Items.OfType<TabItem>().OrderBy(item => Array.IndexOf(pageOrder, (string)item.Header)).ToArray();
+        tabs.Items.Clear();
+        foreach (var page in orderedPages) { page.Style = (Style)FindResource("SettingsSidebarTab"); page.HorizontalContentAlignment = HorizontalAlignment.Stretch; tabs.Items.Add(page); }
+        tabs.SelectedIndex = 0;
         var dialog = new Window
         {
-            Title = "Ketarin settings", Width = 650, Height = 560, MinWidth = 480, MinHeight = 420,
+            Title = global ? "Global settings" : "Profile settings - " + System.IO.Path.GetFileNameWithoutExtension(backupPath), Width = 820, Height = 620, MinWidth = 780, MinHeight = 560,
             Owner = UiOwner, Content = layout, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
         DialogLayout.RememberSize(dialog, global ? "GlobalSettings" : "ProfileSettings");
@@ -350,30 +388,28 @@ public partial class MainWindow
         if (showVariables)
             tabs.SelectedItem = globals;
         var imported = false;
-        if (customize is not null)
+        if (proxyOverride is not null)
         {
-            var localControls = new FrameworkElement[] { startup, backups, rejectHtml, verifyIntegrity, protectOutputs, editColumns, hooks, commands, commandLayout, workspaceXml, import };
-            foreach (var control in new FrameworkElement[] { remember, website, tray, showAdvancedXml, maximizeVariables,
-                         hotkeys })
-                control.IsEnabled = false;
-            void UpdateCustomization()
+            void RefreshProxy()
             {
-                foreach (var control in localControls)
-                    control.IsEnabled = customize.IsChecked == true && (control != import || operation is null);
-                foreach (var input in inputs.Append(agent))
-                    input.IsEnabled = customize.IsChecked == true;
-                proxyOverride!.IsEnabled = customize.IsChecked == true;
-                var editProxy = proxyOverride.IsEnabled && proxyOverride.IsChecked == true;
+                var editProxy = proxyOverride.IsChecked == true;
                 proxyAddress.IsEnabled = proxyUser.IsEnabled = editProxy;
                 proxyPassword.IsEnabled = editProxy && clear?.IsChecked != true;
-                if (clear is not null)
-                    clear.IsEnabled = editProxy;
+                if (clear is not null) clear.IsEnabled = editProxy;
+                if (!editProxy)
+                {
+                    proxyAddress.Text = preferences.HttpProxy?.Address ?? "";
+                    proxyUser.Text = preferences.HttpProxy?.UserName ?? "";
+                    proxyPassword.Clear();
+                    passwordChanged = false;
+                    if (clear is not null) clear.IsChecked = false;
+                    proxyPassword.IsEnabled = false;
+                    currentProxy = preferences.HttpProxy;
+                }
             }
-            customize.Checked += (_, _) => UpdateCustomization();
-            customize.Unchecked += (_, _) => UpdateCustomization();
-            proxyOverride!.Checked += (_, _) => UpdateCustomization();
-            proxyOverride.Unchecked += (_, _) => UpdateCustomization();
-            UpdateCustomization();
+            proxyOverride.Checked += (_, _) => RefreshProxy();
+            proxyOverride.Unchecked += (_, _) => RefreshProxy();
+            RefreshProxy();
         }
         import.Click += (_, _) =>
         {
@@ -433,7 +469,7 @@ public partial class MainWindow
                 var field = ConnectionFields[i];
                 if (!int.TryParse(inputs[i].Text, out var value) || value < field.Min || value > field.Max)
                 {
-                    tabs.SelectedIndex = 1;
+                    SelectPage(field.Name is "ThreadCount" or "SegmentCount" ? "Downloads" : "Connection");
                     inputs[i].Focus();
                     throw new System.IO.InvalidDataException($"{field.Label} must be between {field.Min} and {field.Max}.");
                 }
@@ -442,14 +478,14 @@ public partial class MainWindow
             }
             var bindings = new Dictionary<string, string>();
             var used = new HashSet<(Key, ModifierKeys)>();
-            foreach (var (id, input) in shortcuts)
+            if (global) foreach (var (id, input) in shortcuts)
             {
                 var text = input.Text.Trim();
                 if (text.Length == 0)
                     continue;
                 if (!TryReadJobGesture(text, out var gesture) || !used.Add(gesture))
                 {
-                    tabs.SelectedIndex = 4;
+                    SelectPage("Hotkeys");
                     actionList.SelectedIndex = Array.FindIndex(shortcuts, shortcut => shortcut.Id == id);
                     input.Focus();
                     throw new System.IO.InvalidDataException("Each hotkey must be a valid, unique key or double-click combination.");
@@ -462,7 +498,7 @@ public partial class MainWindow
             using var headers = new System.Net.Http.HttpRequestMessage();
             if (userAgent.Length > 0 && !headers.Headers.UserAgent.TryParseAdd(userAgent))
             {
-                tabs.SelectedIndex = 1;
+                SelectPage("Connection");
                 agent.Focus();
                 throw new System.IO.InvalidDataException("Enter a valid HTTP User-Agent.");
             }
@@ -485,7 +521,7 @@ public partial class MainWindow
             ProxyPreferences? proxy;
             try
             {
-                var endpoint = address.Length == 0 ? "" : DesktopProxy.ReadAddress(address).AbsoluteUri;
+                var endpoint = !global && proxyOverride!.IsChecked != true ? "" : address.Length == 0 ? "" : DesktopProxy.ReadAddress(address).AbsoluteUri;
                 var previous = currentProxy;
                 var sameAccount = previous?.Address == endpoint && previous.UserName == user;
                 var password = user.Length == 0 || endpoint.Length == 0 ? ""
@@ -494,18 +530,18 @@ public partial class MainWindow
                 proxy = endpoint.Length == 0 ? null : new ProxyPreferences(endpoint, user, password);
                 if (global)
                     DesktopProxy.Apply(proxy);
-                else if (customize!.IsChecked == true && proxyOverride!.IsChecked == true)
+                else if (proxyOverride!.IsChecked == true)
                     _ = DesktopProxy.Create(proxy);
             }
             catch (Exception error) when (error is System.IO.InvalidDataException or FormatException
                 or System.Security.Cryptography.CryptographicException)
             {
-                tabs.SelectedIndex = 1;
+                SelectPage("Connection");
                 throw new System.IO.InvalidDataException(error.Message, error);
             }
             if (global)
                 preferences.HttpProxy = proxy;
-            else if (backupPath is not null && customize!.IsChecked == true)
+            else if (backupPath is not null)
             {
                 if (proxyOverride!.IsChecked == true)
                     preferences.ProfileProxies[backupPath] = proxy;
@@ -523,34 +559,37 @@ public partial class MainWindow
                     if (section is not null) profileRoot.Add(new XElement(section));
                     changed = true;
                 }
-            if (!global && customize!.IsChecked != true)
+            bool SetLocalSection(string name, XElement? section)
             {
-                WorkspaceDefaults.SetCustomized(profileRoot, false);
-                changed = true;
+                var existing = destination.Element(name);
+                if (XNode.DeepEquals(existing, section)) return false;
+                existing?.Remove();
+                if (section is not null) destination.Add(new XElement(section));
+                return true;
+            }
+            if (global)
+            {
+                changed |= ReplaceSettingsSection(destination, settings) | ReplaceSettingsSection(destination, globalHooks);
+                if (originalSnippets is not null || snippets.HasElements) changed |= ReplaceSettingsSection(destination, snippets);
+                changed |= ReplaceSettingsSection(destination, columns);
             }
             else
             {
-                if (!global)
-                    WorkspaceDefaults.SetCustomized(profileRoot, true);
-                changed = ReplaceSettingsSection(destination, settings) | ReplaceSettingsSection(destination, globalHooks) | !global;
-                if (originalSnippets is not null || snippets.HasElements)
-                    changed |= ReplaceSettingsSection(destination, snippets);
-                changed |= ReplaceSettingsSection(destination, columns);
-                if (editedXml is not null)
-                    foreach (var name in WorkspaceSettingSections)
-                    {
-                        var section = editedXml.Element(name);
-                        if (XNode.DeepEquals(initialXml.Element(name), section))
-                            continue;
-                        if (section is not null)
-                            changed |= ReplaceSettingsSection(destination, new XElement(section));
-                        else if (destination.Element(name) is { } existing)
-                        {
-                            existing.Remove();
-                            changed = true;
-                        }
-                    }
+                foreach (var (key, option) in fieldOverrides)
+                    localDownloads.SetElementValue(key, option.Inherit.IsChecked == true ? null : option.Read());
+                changed |= SetLocalSection("DownloadSettings", localDownloads.HasElements ? localDownloads : null);
+                changed |= SetLocalSection("GlobalHooks", inheritCommands!.IsChecked == true ? null : globalHooks);
+                changed |= SetLocalSection("Snippets", inheritSnippets!.IsChecked == true ? null : snippets);
+                changed |= SetLocalSection("CustomColumns", inheritColumns!.IsChecked == true ? null : columns);
+                if (!WorkspaceDefaults.UsesIndividualOverrides(profileRoot)) { WorkspaceDefaults.SetIndividualOverrides(profileRoot); changed = true; }
             }
+            if (editedXml is not null)
+                foreach (var name in WorkspaceSettingSections)
+                {
+                    var section = editedXml.Element(name);
+                    if (!XNode.DeepEquals(initialXml.Element(name), section))
+                        changed |= SetLocalSection(name, section);
+                }
             if (global)
             {
                 preferences.GlobalWorkspaceSettings = root.ToString(SaveOptions.DisableFormatting);
@@ -569,26 +608,24 @@ public partial class MainWindow
             if (Jobs.ItemsSource is System.Windows.Data.ListCollectionView view)
                 ApplyGrouping(view);
             ApplyFilter();
-            RememberWindow.IsChecked = remember.IsChecked == true;
-            OpenWebsiteOnDoubleClick.IsChecked = website.IsChecked == true;
-            MinimizeToTray.IsChecked = tray.IsChecked == true;
-            preferences.JobHotkeys = bindings;
-            preferences.ShowAdvancedJobXml = showAdvancedXml.IsChecked == true;
-            preferences.MaximizeVariableEditor = maximizeVariables.IsChecked == true;
-            foreach (var editor in jobEditors.Values)
+            if (global)
             {
-                editor.ShowAdvancedXml = preferences.ShowAdvancedJobXml;
-                editor.MaximizeVariablesOnOpen = preferences.MaximizeVariableEditor;
+                RememberWindow.IsChecked = remember.IsChecked == true;
+                OpenWebsiteOnDoubleClick.IsChecked = website.IsChecked == true;
+                MinimizeToTray.IsChecked = tray.IsChecked == true;
+                preferences.JobHotkeys = bindings;
+                preferences.ShowAdvancedJobXml = showAdvancedXml.IsChecked == true;
+                preferences.MaximizeVariableEditor = maximizeVariables.IsChecked == true;
+                preferences.GlobalRunDownloadHooks = hooks.IsChecked == true;
+                if (theme.SelectedItem is Appearance selectedTheme) SetTheme(selectedTheme);
+                foreach (var editor in jobEditors.Values)
+                {
+                    editor.ShowAdvancedXml = preferences.ShowAdvancedJobXml;
+                    editor.MaximizeVariablesOnOpen = preferences.MaximizeVariableEditor;
+                }
             }
-            if (!global && backupPath is not null)
-            {
-                var trusted = preferences.HookWorkspaces.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (hooks.IsChecked == true)
-                    trusted.Add(backupPath);
-                else
-                    trusted.Remove(backupPath);
-                preferences.HookWorkspaces = trusted.ToArray();
-            }
+            else if (backupPath is not null)
+                preferences.SetHookOverride(backupPath, inheritHooks!.IsChecked == true ? null : hooks.IsChecked == true);
             if (apiTokens is null)
                 SavePreferences();
             else

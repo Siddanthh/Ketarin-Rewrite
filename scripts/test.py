@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
 import sys
 import tempfile
 
@@ -14,13 +15,20 @@ parser.add_argument("--include-desktop", action="store_true")
 parser.add_argument("--include-ftps", action="store_true")
 parser.add_argument("--temp-dir", type=Path, default=ROOT / "artifacts/test-temp", help="Writable parent for isolated fixtures")
 parser.add_argument("--no-restore", action="store_true", help="Use already-restored C# test projects")
+parser.add_argument("--timeout", type=int, default=480, help="Per-test timeout in seconds")
+parser.add_argument("--log-dir", type=Path, default=ROOT / "artifacts/test-logs")
 args = parser.parse_args()
-log_dir = ROOT / "artifacts/test-logs"
+if args.timeout <= 0:
+    parser.error("--timeout must be positive")
+log_dir = args.log_dir.resolve()
 log_dir.mkdir(parents=True, exist_ok=True)
 cases = []
 for project in ("browser-core", "transfer-core", "regex-suggestion"):
     csproj = next((ROOT / "tests" / project).glob("*.csproj"))
     cases.append((project, ["dotnet", "run", "--project", str(csproj), "-c", "Release"] + (["--no-restore"] if args.no_restore else []), {}))
+transfer = next(command for name, command, _ in cases if name == "transfer-core")
+cases.append(("transfer-rollback", transfer, {"KETARIN_TEST_ROLLBACK": "1"}))
+cases.append(("transfer-legacy-cleanup", transfer, {}))
 for script in sorted((ROOT / "tests").glob("*_smoke.py")):
     if script.stem == "ftps_smoke" and not args.include_ftps:
         continue
@@ -28,7 +36,7 @@ for script in sorted((ROOT / "tests").glob("*_smoke.py")):
 if args.include_desktop:
     csproj = next((ROOT / "tests/desktop-backup").glob("*.csproj"))
     command = ["dotnet", "run", "--project", str(csproj), "-c", "Release"] + (["--no-restore"] if args.no_restore else [])
-    for fixture in ("UI_AUDIT", "FIND_PARITY", "INSTALL_LOG", "DEPENDENCIES", "SETUP_EDITOR", "DIALOG_SIZES", "SETTINGS_SCRIPTS", "SCRIPT_LABELS", "SHORTCUT", "SILENT_ARGUMENTS", "PERFORMANCE", "CHECKPOINTS", "SOAK", "LARGE_PROFILE", "JOB_TYPING", "GITHUB_SOURCES", "PROFILE_IMPORT", "PROFILE_NAVIGATION", "PROFILE_CACHE", "PRIORITIZATION", "RC38"):
+    for fixture in ("UI_AUDIT", "FIND_PARITY", "INSTALL_LOG", "DEPENDENCIES", "SETUP_EDITOR", "DIALOG_SIZES", "SETTINGS_SCRIPTS", "SCRIPT_LABELS", "SHORTCUT", "SILENT_ARGUMENTS", "PERFORMANCE", "CHECKPOINTS", "SOAK", "LARGE_PROFILE", "JOB_TYPING", "GITHUB_SOURCES", "PROFILE_IMPORT", "PROFILE_NAVIGATION", "PROFILE_CACHE", "PRIORITIZATION", "RC38", "SETTINGS_INHERITANCE", "SETTINGS_RC51"):
         cases.append(("desktop-" + fixture.lower(), command, {"KETARIN_TEST_" + fixture: "1"}))
 if args.only:
     cases = [case for case in cases if any(x.lower() in case[0].lower() for x in args.only)]
@@ -38,7 +46,7 @@ temp_parent = args.temp_dir.resolve()
 temp_parent.mkdir(parents=True, exist_ok=True)
 failures = []
 for name, command, extra in cases:
-    with tempfile.TemporaryDirectory(prefix="ketarin-test-", dir=temp_parent) as tmp:
+    with tempfile.TemporaryDirectory(prefix="ketarin-test-", dir=temp_parent, ignore_cleanup_errors=True) as tmp:
         temp = Path(tmp)
         env = {k: v for k, v in os.environ.items() if not k.startswith("KETARIN_TEST_")}
         if "KETARIN_TEST_OPENSSL" in os.environ:
@@ -49,22 +57,33 @@ for name, command, extra in cases:
                    TEMP=tmp, TMP=tmp,
                    DOTNET_CLI_TELEMETRY_OPTOUT="1",
                    **extra)
+        if name == "transfer-legacy-cleanup":
+            fixture = temp / "legacy.db"
+            with sqlite3.connect(fixture) as db:
+                db.executescript("CREATE TABLE jobs (id INTEGER); CREATE TABLE variables (id INTEGER);")
+            db.close()
+            env["KETARIN_TEST_LEGACY_CLEANUP_DB"] = str(fixture)
         print(f"RUN  {name}", flush=True)
         with (log_dir / (name + ".log")).open("wb") as log:
             try:
-                result = subprocess.run(command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=480)
+                result = subprocess.run(command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
                 passed = result.returncode == 0
             except (subprocess.TimeoutExpired, OSError) as error:
                 log.write(str(error).encode("utf-8"))
                 passed = False
-        print(f"{'PASS' if passed else 'FAIL'} {name}", flush=True)
-        if not passed:
-            failures.append(name)
-            # Preserve the full artifact and make failures visible in CI without downloading it.
-            print(f"--- {name}: failure log (last 8000 characters) ---", flush=True)
-            details = (log_dir / (name + ".log")).read_text(encoding="utf-8", errors="replace")
-            for line in details[-8000:].splitlines():
-                print("  " + line, flush=True)
+    if temp.exists():
+        # Windows may retain a fixture handle after a child failed or timed out.
+        # Do not abort the remaining suite or silently count this as a clean pass.
+        passed = False
+        with (log_dir / (name + ".log")).open("ab") as log:
+            log.write(f"\nTemporary fixture could not be fully removed: {temp}\n".encode("utf-8"))
+    print(f"{'PASS' if passed else 'FAIL'} {name}", flush=True)
+    if not passed:
+        failures.append(name)
+        print(f"--- {name}: failure log (last 8000 characters) ---", flush=True)
+        details = (log_dir / (name + ".log")).read_text(encoding="utf-8", errors="replace")
+        for line in details[-8000:].splitlines():
+            print("  " + line, flush=True)
 print(f"{len(cases) - len(failures)}/{len(cases)} passed", flush=True)
 if failures:
     print("Failed: " + ", ".join(failures))

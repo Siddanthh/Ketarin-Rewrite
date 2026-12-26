@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.0.0-rc.54
+
+- Detect changes to saved files using their recorded checksum even without an ETag or when a version indicator is unchanged.
+- Honor configured checksums and GitHub asset metadata when checking jobs with unchanged version indicators.
+- Report script temporary-directory cleanup failures without replacing the command's actual result.
+- Expand automated regression coverage and keep the test runner going after locked fixture cleanup failures.
+
+## 1.0.0-rc.53
+
+- Add rollback to a verified retained download without installing it or deleting other versions.
+- Preserve historical setup values, restore current download metadata, and allow the next update to return to the configured source.
+
+## 1.0.0-rc.52
+
+- Move custom columns into General and restore separate API and Tools settings categories.
+- Improve settings sidebar tab size and selection styling.
+- Remember job sort column and direction independently for each profile.
+- Fix previous-download cleanup blocked by inactive legacy migration databases and improve cleanup logging.
+
+## 1.0.0-rc.51
+
+- Fix settings page sizing and layout at smaller window sizes.
+- Correct profile proxy inheritance and resetting to global.
+- Extend imported-script protection to template refreshes and first-time workspace saves.
+- Update settings documentation.
+
+## 1.0.0-rc.50
+
+- Reorganize settings into sidebar categories and distinguish global and profile settings.
+- Add individual profile overrides for downloads, connection settings, commands and columns.
+- Add global script hook permission with per-profile overrides and imported-script protection.
+
+## 1.0.0-rc.49
+
+- Resolve and update each job independently without waiting for a batch-wide preparation pass.
+- Reserve download destinations for the entire batch and postpone previous-version cleanup until destinations are known.
+
+## 1.0.0-rc.48
+
+- Show destination preparation progress separately from completed updates in the profile and status bars.
+
+## 1.0.0-rc.47
+
+- Remove the Prioritize as submenu while keeping queue prioritization.
+- Show the success icon when an update check completes without downloading to a new target path.
+
 ## 1.0.0-rc.46
 
 - Contextual mouse navigation for settings, variables, Find matches, asset dropdowns and operation errors.

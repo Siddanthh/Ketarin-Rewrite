@@ -1,5 +1,5 @@
 # Optional plugins
-Preferences > Global settings > Plugins manages additional tools. They are not bundled with the default ZIP.
+Preferences > Global settings > Tools manages additional tools. They are not bundled with the default ZIP.
 
 Megatools supports public MEGA file links. The panel reports the portable copy or compatible PATH installation. Download and install/update the optional portable component in Ketarin\Tools\Megatools\. Upstream builds: https://xff.cz/megatools/builds/builds/. Public files are not the same as private folders, share/account support or arbitrary MEGA URLs. Check the displayed source before installing.
 

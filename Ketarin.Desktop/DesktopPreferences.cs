@@ -18,6 +18,14 @@ internal sealed class DesktopPreferences
     public bool GroupJobs { get; set; } = true;
     public string SortColumn { get; set; } = "BuiltIn:Application";
     public bool SortDescending { get; set; }
+    public Dictionary<string, ProfileSort> ProfileSorts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    internal ProfileSort SortFor(string? path) => path is not null && ProfileSorts.TryGetValue(path, out var sort)
+        ? sort : new(SortColumn, SortDescending);
+    internal void SetSort(string? path, ProfileSort sort)
+    {
+        if (path is null) { SortColumn = sort.Column; SortDescending = sort.Descending; }
+        else ProfileSorts[path] = sort;
+    }
     public bool ShowActivity { get; set; }
     public double ActivityLogHeight { get; set; } = 140;
     public bool AutoScroll { get; set; } = true;
@@ -41,7 +49,18 @@ internal sealed class DesktopPreferences
     public Dictionary<string, bool> WrapSettingsScripts { get; set; } = new(StringComparer.Ordinal);
     public string? LastTargetFolder { get; set; }
     public string? GlobalWorkspaceSettings { get; set; }
-    public string[] HookWorkspaces { get; set; } = [];
+    public string[] HookWorkspaces { get; set; } = []; // legacy enabled-profile list
+    public bool GlobalRunDownloadHooks { get; set; }
+    public Dictionary<string, bool> ProfileHookOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal bool? HookOverride(string path) => ProfileHookOverrides.TryGetValue(path, out var value) ? value
+        : HookWorkspaces.Contains(path, StringComparer.OrdinalIgnoreCase) ? true : null;
+    internal void SetHookOverride(string path, bool? value)
+    {
+        HookWorkspaces = HookWorkspaces.Where(item => !string.Equals(item, path, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (value is { } enabled) ProfileHookOverrides[path] = enabled;
+        else ProfileHookOverrides.Remove(path);
+    }
     public Dictionary<string, string> JobHotkeys { get; set; } = [];
     public ProxyPreferences? HttpProxy { get; set; }
     public Dictionary<string, string[]> ApiTokens { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -59,7 +78,11 @@ internal sealed class DesktopPreferences
         try
         {
             if (File.Exists(Location) && JsonSerializer.Deserialize<DesktopPreferences>(File.ReadAllText(Location)) is { } settings)
+            {
+                settings.ProfileHookOverrides = new(settings.ProfileHookOverrides, StringComparer.OrdinalIgnoreCase);
+                settings.ProfileSorts = new(settings.ProfileSorts, StringComparer.OrdinalIgnoreCase);
                 return settings;
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
         return new();
@@ -82,6 +105,7 @@ internal sealed class DesktopPreferences
     }
 }
 
+internal sealed record ProfileSort(string Column, bool Descending);
 internal sealed record ProfileRun(DateTimeOffset Time, int Failures);
 internal sealed record DialogSize(double Width, double Height);
 internal sealed record WindowPlacement(int Left, int Top, int Right, int Bottom, bool Maximized);

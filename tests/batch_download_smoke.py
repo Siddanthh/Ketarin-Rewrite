@@ -142,9 +142,28 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, TemporaryDirector
     job("Fixed conflict two", "/fixed-b.exe", TargetPath=str(target))
     ElementTree(root).write(backup)
     rejected = run(["dotnet", str(dll), "update-profile", str(backup)], capture_output=True, text=True, timeout=20)
-    assert rejected.returncode == 1 and rejected.stdout.count("Output path conflicts") == 2, rejected
-    assert all(counter[name] == 0 for counter in (requests, probes) for name in ("/fixed-a.exe", "/fixed-b.exe"))
-    assert not target.exists()
+    assert rejected.returncode == 1 and rejected.stdout.count("Output path conflicts") == 1, rejected
+    assert requests["/fixed-a.exe"] == 1 and requests["/fixed-b.exe"] == 0
+    assert target.read_bytes() == b"downloaded"
+
+    # A later job's dynamic destination must protect a previous file even when
+    # the earlier download completed before the later URL was resolved.
+    root = Element("Jobs")
+    old = directory / "later-target.exe"
+    old.write_bytes(b"previous package")
+    disposable = directory / "disposable.exe"
+    disposable.write_bytes(b"obsolete package")
+    job("Earlier", "/new.exe", TargetPath=str(directory / "new.exe"),
+        PreviousLocation=str(old), DeletePreviousFile="true")
+    job("Later", "/later-target.exe", TargetPath=str(directory / "{url:basefile}.exe"))
+    job("Cleanup", "/fresh.exe", TargetPath=str(directory / "fresh.exe"),
+        PreviousLocation=str(disposable), DeletePreviousFile="true")
+    ElementTree(root).write(backup)
+    retained = run(["dotnet", str(dll), "update-profile", str(backup)], capture_output=True, text=True, timeout=20)
+    assert retained.returncode == 1, retained
+    assert old.read_bytes() == b"previous package" and not disposable.exists(), retained.stdout
+    assert "Kept previous file because the workspace or another job uses its path" in retained.stdout, retained.stdout
+    assert "Earlier: Downloaded update" in retained.stdout and "Cleanup: Downloaded update" in retained.stdout, retained.stdout
     print("PASS: batch category filter, disabled and check-only skips, duplicate paths, unsafe names, existing-file protection, and repeat download.")
     server.shutdown()
 

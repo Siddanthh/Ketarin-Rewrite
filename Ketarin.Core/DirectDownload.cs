@@ -20,7 +20,8 @@ internal static partial class DirectDownload
 
     public static async Task<DownloadResult> RunAsync(XElement job, string output, bool runHooks, CancellationToken cancellationToken, Action<string>? log = null, Uri? resolvedUrl = null, bool requireOwnership = false, bool force = false, IReadOnlySet<string>? protectedPaths = null,
         Action<int?>? transferProgress = null, CookieContainer? cookies = null, bool rememberCommittedFile = false,
-        FileMetadata? plannedMetadata = null, bool skippedProbe = false, Action<TransferStatus>? statusProgress = null, int mirrorIndex = 0)
+        FileMetadata? plannedMetadata = null, bool skippedProbe = false, Action<TransferStatus>? statusProgress = null, int mirrorIndex = 0,
+        Action<Func<IReadOnlySet<string>, Task>>? deferRetention = null)
     {
         log ??= Console.WriteLine;
         cookies ??= new CookieContainer();
@@ -48,6 +49,26 @@ internal static partial class DirectDownload
                 throw new InvalidDataException("Another download is using this destination or its previous file.");
             ActivePaths.UnionWith(paths);
         }
+        // Batch updates may postpone destructive cleanup until all destinations are known.
+        // Reacquire the original file locks when that cleanup eventually runs.
+        void QueueRetention(Func<IReadOnlySet<string>, Task> cleanup)
+        {
+            deferRetention!(async reserved =>
+            {
+                if (cancellationToken.IsCancellationRequested) return;
+                lock (ActivePaths)
+                {
+                    if (paths.Overlaps(ActivePaths))
+                    {
+                        log("Kept previous files because another download is using them.");
+                        return;
+                    }
+                    ActivePaths.UnionWith(paths);
+                }
+                try { await cleanup(reserved); }
+                finally { lock (ActivePaths) ActivePaths.ExceptWith(paths); }
+            });
+        }
         try
         {
             for (var attempt = 0; ; attempt++)
@@ -63,7 +84,7 @@ internal static partial class DirectDownload
                     }
                     return await RunAttemptAsync(job, output, runHooks, cancellationToken, log, resolvedUrl,
                         requireOwnership, force, protectedPaths, transferProgress, () => sideEffectsStarted = true, cookies,
-                        rememberCommittedFile, plannedMetadata, statusProgress: statusProgress);
+                        rememberCommittedFile, plannedMetadata, statusProgress: statusProgress, deferRetention: deferRetention is null ? null : QueueRetention);
                 }
                 catch (HttpRequestException error) when (mirrorIndex + 1 >= candidates && skippedProbe && resolvedUrl is not null && !sideEffectsStarted
                     && !cancellationToken.IsCancellationRequested
@@ -107,12 +128,26 @@ internal static partial class DirectDownload
     private static async Task<DownloadResult> RunAttemptAsync(XElement job, string output, bool runHooks,
         CancellationToken cancellationToken, Action<string> log, Uri? resolvedUrl, bool requireOwnership,
         bool force, IReadOnlySet<string>? protectedPaths, Action<int?>? transferProgress, Action beforeSideEffects,
-        CookieContainer cookies, bool rememberCommittedFile, FileMetadata? plannedMetadata, int padDepth = 0, Action<TransferStatus>? statusProgress = null)
+        CookieContainer cookies, bool rememberCommittedFile, FileMetadata? plannedMetadata, int padDepth = 0, Action<TransferStatus>? statusProgress = null,
+        Action<Func<IReadOnlySet<string>, Task>>? deferRetention = null)
     {
         transferProgress?.Invoke(null);
         statusProgress?.Invoke(new(TransferPhase.Fetching));
+        // A normal Update ends an explicit rollback. Do not accept a newer target
+        // already on disk as unchanged while leaving the older version selected.
+        if (rememberCommittedFile && DownloadVersions.RollbackActive(job))
+            force = true;
         var workspace = job.Document;
         bool DeletedByHook() => workspace is not null && job.Document is null;
+        Task RetainAsync(string? previous, Guid? owner)
+        {
+            if (deferRetention is null)
+                return FinishRetentionAsync(job, previous, owner, output, rememberCommittedFile, cancellationToken, log, protectedPaths);
+            var revision = job.Annotation<BatchDownload.JobEdit>();
+            deferRetention(reserved => DeletedByHook() || !ReferenceEquals(revision, job.Annotation<BatchDownload.JobEdit>())
+                ? Task.CompletedTask : FinishRetentionAsync(job, previous, owner, output, rememberCommittedFile, cancellationToken, log, reserved));
+            return Task.CompletedTask;
+        }
         var pre = runHooks ? ScriptHook.Read(job, before: true) : null;
         var post = runHooks ? ScriptHook.Read(job, before: false) : null;
         var globalPre = runHooks ? ScriptHook.ReadGlobal(job, before: true) : null;
@@ -401,7 +436,7 @@ internal static partial class DirectDownload
             job.SetElementValue("CachedPadFileVersion", pad.Version);
             log($"Resolved a PAD download on {pad.Url.Host}.");
             return await RunAttemptAsync(job, output, runHooks, cancellationToken, log, pad.Url, requireOwnership,
-                force, protectedPaths, transferProgress, beforeSideEffects, cookies, rememberCommittedFile, null, padDepth + 1, statusProgress);
+                force, protectedPaths, transferProgress, beforeSideEffects, cookies, rememberCommittedFile, null, padDepth + 1, statusProgress, deferRetention);
         }
         if (DeletedByHook())
             return DownloadResult.Skipped;
@@ -459,7 +494,7 @@ internal static partial class DirectDownload
                 BackupFile.RememberDownloadedFile(job, output);
             }
             log("External download accepted (exit code 3).");
-            await FinishRetentionAsync(job, previous, jobId, output, rememberCommittedFile, cancellationToken, log, protectedPaths);
+            await RetainAsync(previous, jobId);
             if (globalPost is not null)
                 await RunDownloadHookAsync(globalPost);
             if (post is not null && !DeletedByHook())
@@ -640,7 +675,7 @@ internal static partial class DirectDownload
                 BackupFile.RememberDownloadedFile(job, output);
             }
             if (changed)
-                await FinishRetentionAsync(job, previousDownload, jobId, output, rememberCommittedFile, cancellationToken, log, protectedPaths);
+                await RetainAsync(previousDownload, jobId);
             if (globalPost is not null && changed && !DeletedByHook())
                 await RunDownloadHookAsync(globalPost);
             if (post is not null && changed && !DeletedByHook())

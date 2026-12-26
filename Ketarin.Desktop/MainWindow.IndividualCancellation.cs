@@ -56,18 +56,6 @@ public partial class MainWindow
             WriteLog($"{(string?)job.Element("Name") ?? "Job"}: Prioritized in the pending queue.");
     }
 
-    private void PrioritizeSelectedAs(object sender, RoutedEventArgs e)
-    {
-        if (displayedSession is { } session) { session.PrioritizeSelectedAs(sender, e); return; }
-        if (individualJobRun is not { CanSwitchOperations: true } run ||
-            sender is not System.Windows.Controls.MenuItem { Tag: string value } ||
-            !Enum.TryParse<JobBatchMode>(value, out var mode))
-            return;
-        var action = mode == JobBatchMode.ForceDownload ? "force download" : mode.ToString().ToLowerInvariant();
-        foreach (var job in run.Promote(SelectedJobsInSortOrder().Select(row => row.Xml), mode))
-            WriteLog($"{(string?)job.Element("Name") ?? "Job"}: Prioritized for {action} in the pending queue.");
-    }
-
     private void CancelSelectedJobs(object sender, RoutedEventArgs e)
     {
         if (individualJobRun is not { } run) return;

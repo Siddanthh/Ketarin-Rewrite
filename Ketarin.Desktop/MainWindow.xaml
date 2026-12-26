@@ -288,12 +288,6 @@
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Force download" Click="ForceSelection" InputGestureText="Ctrl+F5"/>
                         <MenuItem x:Name="PrioritizeSelectedJobsAction" Header="Prioritize" Click="PrioritizeSelectedJobs" IsEnabled="False"
                                   ToolTip="Move pending jobs to the front of this run without interrupting active jobs."/>
-                        <MenuItem x:Name="PrioritizeAsAction" Header="Prioritize as" IsEnabled="False"
-                                  ToolTip="Change the operation for selected pending jobs only. Active jobs finish normally.">
-                            <MenuItem x:Name="PrioritizeCheckAction" Header="Check for update" Tag="Check" Click="PrioritizeSelectedAs"/>
-                            <MenuItem x:Name="PrioritizeUpdateAction" Header="Update" Tag="Update" Click="PrioritizeSelectedAs"/>
-                            <MenuItem x:Name="PrioritizeForceAction" Header="Force download" Tag="ForceDownload" Click="PrioritizeSelectedAs"/>
-                        </MenuItem>
                         <MenuItem x:Name="CancelSelectedJobsAction" Header="Cancel jobs" Click="CancelSelectedJobs" IsEnabled="False"/>
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Install" Click="InstallJob"/>
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Update and install" Click="UpdateAndInstallSelection"/>
@@ -304,6 +298,7 @@
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Copy download URL" Click="CopyResolvedDownloadUrl"/>
                         <MenuItem x:Name="DownloadedPropertiesAction" Header="File properties" Click="ShowFileProperties" InputGestureText="F9"/>
                         <MenuItem x:Name="RenameDownloadedFileAction" Header="Rename file" Click="RenameDownloadedFile" InputGestureText="F2"/>
+                        <MenuItem x:Name="RollbackDownloadedVersionAction" Header="Rollback..." Click="RollbackDownloadedVersion" Visibility="Collapsed"/>
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Versions..." Click="ManageDownloadedVersions"/>
                         <MenuItem Style="{StaticResource IdleMenuItem}" Header="Commands">
                             <MenuItem Header="Run before-download commands" Click="RunPreHooks"/>

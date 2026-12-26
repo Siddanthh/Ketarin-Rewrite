@@ -15,7 +15,7 @@ internal static class JobTemplate
         var copy = new XElement(job);
         copy.Elements().Where(field => field.Name.LocalName is "PreviousLocation" or "PreviousRelativeLocation" or "LastFileSize" or "LastFileDate" or "LastUpdated" or "DownloadDate" or "CachedPadFileVersion" or "DownloadState" or "DownloadedVersion" or "PriorDownloadVersion" or "PriorDownloadFile" or DownloadVersions.HistoryName or JobHealth.ElementName).Remove();
         copy.Attributes().Where(attribute => attribute.Name.Namespace == BackupFile.CurrentVersionAttribute.Namespace
-            && attribute.Name.LocalName is "currentVersion" or "sourceVersion" or "changeIndicatorName" or "changeIndicatorValue" or "githubPreviousRepository" or "githubCanonicalRepository").Remove();
+            && attribute.Name.LocalName is "currentVersion" or "sourceVersion" or "changeIndicatorName" or "changeIndicatorValue" or "githubPreviousRepository" or "githubCanonicalRepository" or "rollbackActive").Remove();
         copy.Element("Variables")?.Descendants("CachedContent").Remove();
         return copy;
     }

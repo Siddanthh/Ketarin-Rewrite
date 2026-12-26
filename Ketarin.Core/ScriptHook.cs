@@ -197,8 +197,28 @@ internal sealed record ScriptHook(string Phase, string Shell, string Text)
         finally
         {
 
-            if (cleanupAfterExit && Directory.Exists(temp) && !File.GetAttributes(temp).HasFlag(FileAttributes.ReparsePoint))
-                Directory.Delete(temp, recursive: true);
+            if (cleanupAfterExit)
+                CleanupTemporaryDirectory(temp, log);
+        }
+    }
+
+    // A helper or scanner can briefly keep the script directory open after the
+    // command has exited. Cleanup failure must not mask its real result.
+    internal static void CleanupTemporaryDirectory(string temp, Action<string> log)
+    {
+        try
+        {
+            if (!Directory.Exists(temp)) return;
+            if (File.GetAttributes(temp).HasFlag(FileAttributes.ReparsePoint))
+            {
+                log($"Could not clean up script temporary directory (reparse point): {temp}");
+                return;
+            }
+            Directory.Delete(temp, recursive: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            log($"Could not clean up script temporary directory: {temp}. {error.Message}");
         }
     }
 

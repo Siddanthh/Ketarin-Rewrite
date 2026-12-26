@@ -56,11 +56,11 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => VisibleSession.SetActivityLogHeight(preferences.ActivityLogHeight);
         AutoScrollLog.IsChecked = preferences.AutoScroll;
         AutoScrollJobs.IsChecked = preferences.AutoScrollJobs;
-        profilePaths.UnionWith(preferences.Profiles.Where(File.Exists));
+        profilePaths.UnionWith(preferences.Profiles.Where(path => File.Exists(path) && !IsLegacyProfile(path)));
         TryAction(() =>
         {
             foreach (var path in Directory.EnumerateFiles(App.GetDatabaseDirectory(), "*.db"))
-                profilePaths.Add(Path.GetFullPath(path));
+                if (IsDiscoverableProfile(path)) profilePaths.Add(Path.GetFullPath(path));
             SharedVariables.Attach(backup, SharedVariables.Read());
             WorkspaceDefaults.Attach(backup, GlobalSettings());
         });

@@ -31,11 +31,11 @@ internal static class SetupPlan
             throw new FileNotFoundException("Setup package is missing.", package);
 
         if (versions.FirstOrDefault(version => DownloadVersions.SamePath(version.Path, package)) is { } selected
-            && (DownloadVersions.Enabled(job) || selected.Pinned || !DownloadVersions.SamePath(BackupFile.PreviousPath(job), package)))
+            && (DownloadVersions.Enabled(job) || DownloadVersions.RollbackActive(job) || selected.Pinned || !DownloadVersions.SamePath(BackupFile.PreviousPath(job), package)))
         {
             if (selected.Hash is { } hash && !string.Equals(hash, await DirectDownload.HashFileAsync(package, token), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The selected saved package has changed since it was downloaded.");
-            if (selected.Entry?.Element("Values") is not null || selected.Entry is not null && !DownloadVersions.SamePath(BackupFile.PreviousPath(job), package))
+            if (selected.Entry?.Element("Values") is not null || selected.Entry is not null && (DownloadVersions.RollbackActive(job) || !DownloadVersions.SamePath(BackupFile.PreviousPath(job), package)))
                 job = DownloadVersions.InstallContext(job, selected);
         }
 

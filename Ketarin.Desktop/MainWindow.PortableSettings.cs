@@ -21,8 +21,8 @@ public partial class MainWindow
             new XAttribute("RememberWindow", RememberWindow.IsChecked),
             new XAttribute("OpenWebsiteOnDoubleClick", OpenWebsiteOnDoubleClick.IsChecked),
             new XAttribute("MinimizeToTray", MinimizeToTray.IsChecked),
-            new XAttribute("SortColumn", preferences.SortColumn),
-            new XAttribute("SortDescending", preferences.SortDescending),
+            new XAttribute("SortColumn", preferences.SortFor(backupPath).Column),
+            new XAttribute("SortDescending", preferences.SortFor(backupPath).Descending),
             new XAttribute("Theme", currentTheme),
             new XElement("Hotkeys", preferences.JobHotkeys.Select(pair =>
                 new XElement("Hotkey", new XAttribute("Action", pair.Key), pair.Value))),
@@ -50,9 +50,9 @@ public partial class MainWindow
             MinimizeToTray.IsChecked = Flag("MinimizeToTray", MinimizeToTray.IsChecked);
             if (Enum.TryParse<Appearance>((string?)view.Attribute("Theme"), out var theme) && Enum.IsDefined(theme))
             SetTheme(theme);
-            if ((string?)view.Attribute("SortColumn") is { Length: > 0 } sort)
-                preferences.SortColumn = sort;
-            preferences.SortDescending = Flag("SortDescending", preferences.SortDescending);
+            var previousSort = preferences.SortFor(backupPath);
+            var sort = (string?)view.Attribute("SortColumn");
+            preferences.SetSort(backupPath, new(string.IsNullOrWhiteSpace(sort) ? previousSort.Column : sort, Flag("SortDescending", previousSort.Descending)));
 
             var hotkeySection = view.Element("Hotkeys");
             var candidates = hotkeySection is null ? new Dictionary<string, string>(preferences.JobHotkeys) : new();

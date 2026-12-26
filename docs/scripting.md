@@ -1,5 +1,5 @@
 # Commands and scripting
-Job editor > Commands contains before/after-download commands. Preferences provides workspace-level hooks and reusable snippets. Enable Run script hooks for this workspace only after reviewing its commands; Setup > Custom command is an explicit setup step.
+Job editor > Commands contains before/after-download commands. Preferences provides workspace-level hooks and reusable snippets. Enable Run script hooks under Global settings > Commands only for trusted profiles. In Profile settings > Commands, clear Use global script hook permission to explicitly allow or block hooks for that profile. Newly imported commands are blocked until reviewed; Setup > Custom command is an explicit setup step.
 
 | Label | Runtime |
 |---|---|

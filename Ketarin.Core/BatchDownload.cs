@@ -21,7 +21,8 @@ internal static class BatchDownload
         Func<XElement, BatchJobOutcome, Task>? afterJob = null, bool includeDisabled = false, XDocument? workspace = null,
         Action<XElement, bool>? reportPreparing = null, Action<XElement, TransferStatus>? statusProgress = null, Action<XElement, long?>? reportSize = null, Func<XElement, CancellationToken>? jobCancellation = null,
         JobBatchPriority? priority = null, bool initialCheck = false,
-        Func<XElement, CancellationToken, Task<(int? Comparison, string Message)>>? checkMode = null)
+        Func<XElement, CancellationToken, Task<(int? Comparison, string Message)>>? checkMode = null,
+        Action<int, int, bool>? reportPlanning = null)
     {
         var selected = jobs.Distinct().ToArray();
         // Do not reorder a dependency-ordered update-and-install batch.
@@ -166,7 +167,20 @@ internal static class BatchDownload
 
         // Resolve destinations before writing any packages so conflicting paths can be rejected.
         var concurrency = JobBatches.Parallelism(selected.FirstOrDefault());
-        await JobBatches.RunAsync(selected, concurrency, job => job, PlanJobAsync, token, priority, dispatch: false);
+        // Ordinary update/force batches pipeline each job. Keep full preflight for
+        // chosen-folder downloads, ordered setup, and check-mode overrides.
+        var pipeline = directory is null && afterJob is null && !initialCheck;
+        if (!pipeline)
+        {
+            var prepared = 0;
+            reportPlanning?.Invoke(0, selected.Length, true);
+            await JobBatches.RunAsync(selected, concurrency, job => job, async job =>
+            {
+                await PlanJobAsync(job);
+                reportPlanning?.Invoke(Interlocked.Increment(ref prepared), selected.Length, true);
+            }, token, priority, dispatch: false);
+            reportPlanning?.Invoke(prepared, selected.Length, false);
+        }
 
         ILookup<string, string> CountPaths() =>
             plans.Values.SelectMany(plan => new[] { plan.Output, DirectDownload.GetStatePath(plan.Output) })
@@ -181,6 +195,29 @@ internal static class BatchDownload
         }
         var protectedPaths = ProtectPaths(pathCounts);
         var active = new List<Task<JobResult>>();
+        var reservations = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
+        var reservationGate = new object();
+        var deferredRetention = new ConcurrentQueue<Func<IReadOnlySet<string>, Task>>();
+        bool Reserve(PlannedJob plan)
+        {
+            var paths = new[] { plan.Output, DirectDownload.GetStatePath(plan.Output) };
+            lock (reservationGate)
+            {
+                if (paths.Any(path => reservations.TryGetValue(path, out var owner) && !ReferenceEquals(owner, plan.Job)))
+                    return false;
+                foreach (var path in paths) reservations[path] = plan.Job;
+                return true;
+            }
+        }
+        IReadOnlySet<string> ReservedPaths()
+        {
+            lock (reservationGate)
+            {
+                var paths = reservations.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (backup is not null) paths.Add(Path.GetFullPath(backup));
+                return paths;
+            }
+        }
 
         async Task<JobResult> TransferAsync(PlannedJob plan)
         {
@@ -188,11 +225,12 @@ internal static class BatchDownload
             try
             {
                 var saved = await DirectDownload.RunAsync(plan.Job, plan.Output, hooks, jobToken, log,
-                    resolvedUrl: plan.Url, requireOwnership: true, force: Mode(plan.Job) == JobBatchMode.ForceDownload, protectedPaths: protectedPaths,
+                    resolvedUrl: plan.Url, requireOwnership: true, force: Mode(plan.Job) == JobBatchMode.ForceDownload, protectedPaths: pipeline ? ReservedPaths() : protectedPaths,
                     transferProgress: transferProgress is null ? null : percent => transferProgress(plan.Job, percent),
                     cookies: plan.Cookies, rememberCommittedFile: directory is null || rememberFolderDownloads,
                     plannedMetadata: plan.Metadata, skippedProbe: plan.SkippedProbe, mirrorIndex: plan.MirrorIndex,
-                    statusProgress: statusProgress is null ? null : status => statusProgress(plan.Job, status));
+                    statusProgress: statusProgress is null ? null : status => statusProgress(plan.Job, status),
+                    deferRetention: pipeline ? deferredRetention.Enqueue : null);
                 return new(plan.Job, plan.Url, plan.Output, saved, null, null);
             }
             catch (Exception error) when (IsExpected(error))
@@ -263,6 +301,11 @@ internal static class BatchDownload
                     failed++;
                     await ReportFailureAsync(result.Job, result.Error, result.Output, result.Url, result.Failure);
                 }
+                else if (result.CheckMessage == "Skipped (disabled)")
+                {
+                    skipped++;
+                    report(result.Job, result.CheckMessage, null);
+                }
                 else if (result.CheckMessage is { } message)
                 {
                     checkedOnly++;
@@ -291,6 +334,72 @@ internal static class BatchDownload
                         : result.Transfer == DownloadResult.Updated ? BatchJobOutcome.Updated : BatchJobOutcome.Unchanged);
                 }
                 if (!drain) return;
+            }
+        }
+
+        async Task<JobResult> PipelineJobAsync(XElement job)
+        {
+            // Dispatch covers resolution and transfer as one slot. Keep reservations
+            // through failures/retries and completion to protect already-written outputs.
+            if (Removed(job)) return new(job, null, null, null, null, null);
+            if (JobToken(job).IsCancellationRequested) return new(job, null, null, null, null, null, Canceled: true);
+            if (!EnabledForBatch(job)) return new(job, null, null, null, "Skipped (disabled)", null);
+            if (CheckOnly(job, Mode(job))) return await CheckAsync(job);
+            try
+            {
+                do { await PlanJobAsync(job); }
+                while (!Removed(job) && !ReferenceEquals(revisions[job], job.Annotation<JobEdit>()));
+            }
+            catch (OperationCanceledException) when (JobToken(job).IsCancellationRequested || token.IsCancellationRequested)
+            {
+                return new(job, null, null, null, null, null, Canceled: true);
+            }
+            if (Removed(job)) return new(job, null, null, null, null, null);
+            if (JobToken(job).IsCancellationRequested) return new(job, null, null, null, null, null, Canceled: true);
+            if (planningErrors.TryGetValue(job, out var failure))
+                return new(job, failure.Url, null, null, null, failure.Message, failure.Failure);
+            if (!plans.TryGetValue(job, out var plan))
+                return new(job, null, null, null, null, "Could not prepare a download destination.");
+            if (!Reserve(plan))
+                return new(job, plan.Url, plan.Output, null, null, $"Output path conflicts with another job: {Path.GetFileName(plan.Output)}");
+            return await TransferAsync(plan);
+        }
+
+        async Task RunPipelineAsync()
+        {
+            async Task RunQueueAsync(IEnumerable<XElement> queue, bool retry)
+            {
+                foreach (var job in PendingOrder(queue))
+                {
+                    token.ThrowIfCancellationRequested();
+                    var exclusive = DownloadOptions.ReadFlag(job, "ExclusiveDownload", fallback: false);
+                    if (exclusive) await FlushAsync(allowDeferredRetry: !retry);
+                    token.ThrowIfCancellationRequested();
+                    if (retry)
+                    {
+                        log($"Retrying {(string?)job.Element("Name")} after the remaining jobs.");
+                        report(job, "Retrying", null);
+                    }
+                    if (exclusive) log($"Running exclusive download: {(string?)job.Element("Name")}.");
+                    active.Add(PipelineJobAsync(job));
+                    if (exclusive || active.Count >= concurrency)
+                        await FlushAsync(drain: exclusive, allowDeferredRetry: !retry);
+                }
+                await FlushAsync(allowDeferredRetry: !retry);
+            }
+            try
+            {
+                await RunQueueAsync(selected, retry: false);
+                await RunQueueAsync(selected.Where(deferredRetries.Contains), retry: true);
+                // Do not remove prior files if canceled before all destinations are known.
+                token.ThrowIfCancellationRequested();
+                var reserved = ReservedPaths();
+                while (deferredRetention.TryDequeue(out var cleanup))
+                    await cleanup(reserved);
+            }
+            finally
+            {
+                if (active.Count != 0) await FlushAsync(allowDeferredRetry: false);
             }
         }
 
@@ -331,7 +440,9 @@ internal static class BatchDownload
             }
         }
 
-        try
+        if (pipeline)
+            await RunPipelineAsync();
+        else try
         {
             foreach (var job in PendingOrder(selected))
             {

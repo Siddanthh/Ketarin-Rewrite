@@ -134,6 +134,8 @@ internal static partial class DirectDownload
         try
         {
             _ = File.GetAttributes(profile);
+            if (JobDatabase.IsDatabase(profile) && JobDatabase.DetectFormat(profile) == JobDatabase.WorkspaceFormat.Legacy)
+                return false; // A legacy migration source is not an active rewrite profile.
             return BackupFile.Open(profile).Root!.Elements("ApplicationJob").Any(job => ReferencesPath(job, path));
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
@@ -246,6 +248,55 @@ internal static partial class DirectDownload
         }
     }
 
+    internal static async Task RollbackAsync(XElement job, DownloadVersions.VersionFile version, CancellationToken token,
+        Action<string> log)
+    {
+        var path = version.Path;
+        var previous = BackupFile.PreviousPath(job);
+        if (DownloadVersions.SamePath(previous, path))
+            throw new InvalidDataException("This version is already current.");
+        if (version.Entry is null || version.Entry.Parent != job.Element(DownloadVersions.HistoryName)
+            || !DownloadVersions.SamePath(DownloadVersions.EntryPath(job, version.Entry), path)
+            || (bool?)version.Entry.Attribute("unverified") == true || version.Hash is null
+            || !string.Equals((string?)version.Entry.Attribute("sha256"), version.Hash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("This retained package has no verified download record.");
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { path, GetStatePath(path) };
+        if (previous is not null && Path.IsPathFullyQualified(previous))
+        {
+            paths.Add(previous);
+            paths.Add(GetStatePath(previous));
+        }
+        lock (ActivePaths)
+        {
+            if (paths.Overlaps(ActivePaths))
+                throw new InvalidDataException("Another download is using these files.");
+            ActivePaths.UnionWith(paths);
+        }
+        try
+        {
+            if (!File.Exists(path) || HasReparsePoint(path) || new FileInfo(path).Length != version.Size
+                || !string.Equals(version.Hash, await HashFileAsync(path, token), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The retained package is missing, unsafe or has changed since it was downloaded.");
+            try
+            {
+                if (HasState(job, path) && (await ReadStateAsync(job, path, token))?.JobId is { } owner
+                    && (!Guid.TryParse((string?)job.Attribute("Guid"), out var jobId) || owner != jobId))
+                    throw new InvalidDataException("Another job owns the retained package.");
+            }
+            catch (JsonException error)
+            {
+                throw new InvalidDataException("The retained package metadata is invalid.", error);
+            }
+            token.ThrowIfCancellationRequested();
+            if (BackupFile.PreviousPath(job) != previous || version.Entry.Parent != job.Element(DownloadVersions.HistoryName))
+                throw new InvalidDataException("The job changed while verifying the package. Try again.");
+            DownloadVersions.MarkRetained(DownloadVersions.Find(job, previous));
+            DownloadVersions.ActivateRetained(job, version);
+            log($"Rolled back {(string?)job.Element("Name") ?? "job"} to {version.Label}: {path}");
+        }
+        finally { lock (ActivePaths) ActivePaths.ExceptWith(paths); }
+    }
+
     internal static async Task RemoveRetainedAsync(XElement job, DownloadVersions.VersionFile version, CancellationToken token,
         Action<string> log, IReadOnlySet<string>? protectedPaths = null)
     {
@@ -273,13 +324,17 @@ internal static partial class DirectDownload
         CancellationToken token, Action<string> log, IReadOnlySet<string>? protectedPaths)
     {
         if (!bool.TryParse((string?)job.Element("DeletePreviousFile"), out var delete) || !delete
-            || string.IsNullOrWhiteSpace(previous) || !Path.IsPathFullyQualified(previous) || !File.Exists(previous)
-            || (int.TryParse((string?)job.Element("NumberOfRevisions"), out var count) && count > 1))
+            || string.IsNullOrWhiteSpace(previous) || !Path.IsPathFullyQualified(previous) || !File.Exists(previous))
             return;
 
         var prior = Path.GetFullPath(previous);
         if (SamePath(prior, output))
             return;
+        if (int.TryParse((string?)job.Element("NumberOfRevisions"), out var count) && count > 1)
+        {
+            log("Kept previous download because multiple revisions are configured.");
+            return;
+        }
         if (DownloadVersions.Find(job, prior) is { } retained && (DownloadVersions.Pinned(retained) || (bool?)retained.Attribute("retained") == true))
             return;
 
@@ -287,7 +342,9 @@ internal static partial class DirectDownload
         {
             if (IsProtectedPreviousPath(job, prior, protectedPaths))
             {
-                log("Kept previous file because the workspace or another job uses its path.");
+                var blockingProfile = job.Document?.Annotation<OtherProfileFiles>()?.Paths.FirstOrDefault(profile => ProfileMayReferencePath(profile, prior));
+                log("Kept previous file because the workspace or another job uses its path."
+                    + (blockingProfile is null ? "" : $" Conflicting or unreadable profile: {Path.GetFileName(blockingProfile)}."));
                 return;
             }
             if (HasReparsePoint(prior))

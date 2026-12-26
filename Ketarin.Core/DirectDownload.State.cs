@@ -41,8 +41,28 @@ internal static partial class DirectDownload
     private static string GetUrlHash(Uri uri) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
 
+    // A saved SHA-256 is useful independently of remote ETags or version indicators.
+    // It must belong to this job; an imported/unverified record is not a trusted baseline.
+    internal static async Task<string?> SavedFileHashAsync(XElement job, string path, CancellationToken token)
+    {
+        try
+        {
+            var entry = DownloadVersions.Find(job, path);
+            var state = await ReadStateAsync(job, path, token);
+            if (state?.JobId is { } owner
+                && (!Guid.TryParse((string?)job.Attribute("Guid"), out var id) || owner != id))
+                return null;
+            var hash = state?.JobId is not null || DownloadVersions.SamePath(BackupFile.PreviousPath(job), path)
+                ? state?.FileHash : null;
+            hash ??= (bool?)entry?.Attribute("unverified") != true ? (string?)entry?.Attribute("sha256") : null;
+            return hash is { Length: 64 } && hash.All(char.IsAsciiHexDigit) ? hash : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        { return null; }
+    }
+
     internal static async Task<bool?> MatchSavedEntityTagAsync(XElement job, string? path, Uri uri,
-        EntityTagHeaderValue? remoteTag, CancellationToken token, string? githubAsset = null)
+        EntityTagHeaderValue? remoteTag, CancellationToken token, string? githubAsset = null, string? localHash = null)
     {
         if (string.IsNullOrWhiteSpace(path) || githubAsset is null && (remoteTag is null || remoteTag == EntityTagHeaderValue.Any))
             return null;
@@ -70,7 +90,7 @@ internal static partial class DirectDownload
             // Matching server identity is not proof that the local package is intact.
             // Files can be edited or replaced without changing their length or timestamp.
             return matches && (!DownloadOptions.VerifyDownloadIntegrity(job)
-                || string.Equals(state.FileHash, await HashFileAsync(path, token), StringComparison.OrdinalIgnoreCase));
+                || string.Equals(state.FileHash, localHash ?? await HashFileAsync(path, token), StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

@@ -15,6 +15,19 @@ namespace Ketarin.Desktop;
 
 public partial class MainWindow
 {
+    private static bool IsLegacyProfile(string path)
+    {
+        if (!JobDatabase.IsDatabase(path)) return false;
+        try { return JobDatabase.DetectFormat(path) == JobDatabase.WorkspaceFormat.Legacy; }
+        catch (Exception error) when (IsExpected(error)) { return false; }
+    }
+
+    private static bool IsDiscoverableProfile(string path)
+    {
+        try { return JobDatabase.DetectFormat(path) == JobDatabase.WorkspaceFormat.Rewrite; }
+        catch (Exception error) when (IsExpected(error)) { return false; }
+    }
+
     private void AddProfiles(object sender, RoutedEventArgs e)
     {
         if (operation is not null)
@@ -40,14 +53,14 @@ public partial class MainWindow
                     if (JobDatabase.DetectFormat(path) == JobDatabase.WorkspaceFormat.Rewrite)
                     {
                         // Validate the payload, not just the extension or schema, before registering.
-                        _ = JobDatabase.Open(path);
-                        profilePaths.Add(Path.GetFullPath(path));
+                        var document = JobDatabase.Open(path);
+                        RegisterImportedProfile(document, Path.GetFullPath(path));
                         return;
                     }
                     if (pickDestination(path) is { } destination)
                     {
                         var imported = JobDatabase.ImportLegacyWorkspace(path);
-                        profilePaths.Add(SaveNewProfile(imported, path, destination));
+                        RegisterImportedProfile(imported, SaveNewProfile(imported, path, destination));
                     }
                 }
                 else if (Path.GetExtension(path).Equals(".xml", StringComparison.OrdinalIgnoreCase)
@@ -56,12 +69,31 @@ public partial class MainWindow
                     using var input = File.OpenRead(path);
                     var document = BackupFile.ReadXml(input);
                     if (FillTemplate(document, KnownCategories().ToArray()))
-                        profilePaths.Add(SaveNewProfile(document, path, destination));
+                        RegisterImportedProfile(document, SaveNewProfile(document, path, destination));
                 }
             });
         }
         SavePreferences();
         RefreshProfiles();
+    }
+
+    private static bool HasAutomaticHooks(XContainer document) => document.Descendants().Any(element =>
+        element.Name.LocalName is "ExecutePreCommand" or "ExecuteCommand" or "ExecuteBatchCommand" or "ExecuteFailureCommand"
+        && !string.IsNullOrWhiteSpace(element.Value));
+
+    private void RegisterImportedProfile(XDocument document, string path)
+    {
+        if (profilePaths.Add(path) && HasAutomaticHooks(document))
+            ReviewImportedHooks(path);
+    }
+
+    private void ReviewImportedHooks(string path)
+    {
+        var previouslyEnabled = preferences.HookOverride(path) ?? preferences.GlobalRunDownloadHooks;
+        preferences.SetHookOverride(path, false);
+        WriteLog("Imported commands: automatic script hooks are disabled for " + Path.GetFileNameWithoutExtension(path) + ". Review profile Commands before enabling them.");
+        if (previouslyEnabled)
+            MessageBox.Show(UiOwner, "Imported commands were detected. Automatic script hooks are disabled for this profile until you review and enable them in Profile settings > Commands.", "Imported scripts", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private void SetFileLabel()
@@ -173,7 +205,7 @@ public partial class MainWindow
             backupPath = nextPath;
             AttachWorkspaceProxy(backup, backupPath);
             if (backupPath is not null)
-                profilePaths.Add(backupPath);
+                RegisterImportedProfile(document, backupPath);
             SavePreferences();
             RefreshProfiles();
             dirty = filledTemplate;
@@ -255,6 +287,7 @@ public partial class MainWindow
     {
         var imported = JobDatabase.ImportLegacyWorkspace(source);
         var output = SaveNewProfile(imported, source, destination);
+        if (HasAutomaticHooks(imported)) { ReviewImportedHooks(output); SavePreferences(); }
         LoadBackup(output);
         if (string.Equals(backupPath, output, StringComparison.OrdinalIgnoreCase)
             && imported.Root?.Element("DesktopView") is { } desktopView)
@@ -306,6 +339,8 @@ public partial class MainWindow
                 XmlProfileSnapshot.RememberSaved(backup, savedPath);
             if (backupPath is not null)
                 SwitchProfileActivity(savedPath);
+            if (backupPath is null && HasAutomaticHooks(backup))
+                ReviewImportedHooks(savedPath);
             backupPath = savedPath;
             profilePaths.Add(backupPath);
             SavePreferences();

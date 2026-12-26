@@ -22,8 +22,7 @@ public partial class MainWindow
     private bool ChangeCommandSnippets(Func<XElement, bool> change)
     {
         var root = backup.Root!;
-        var local = WorkspaceDefaults.HasExplicitOverrides(root)
-            || ReferenceEquals(WorkspaceDefaults.Section(root, "Snippets")?.Parent, root);
+        var local = WorkspaceDefaults.IsSectionOverridden(root, "Snippets");
         var destination = local ? root : GlobalSettings();
         var before = destination.Element("Snippets");
         var snippets = before is null ? new XElement("Snippets") : new XElement(before);

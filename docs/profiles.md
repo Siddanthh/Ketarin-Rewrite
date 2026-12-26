@@ -1,9 +1,9 @@
 # Profiles, interface and scoped variables
-The dashboard lists workspaces. Multiple profiles can run updates independently. Global settings apply by default; Preferences > Profile settings (Ctrl+T) can enable customization. Each workspace has its own jobs and operation log.
+The dashboard lists workspaces. Multiple profiles can run updates independently. Global settings apply by default. In Preferences > Profile settings (Ctrl+T), clear Use global next to a setting to override it just for that profile. Restore Use global to follow later global changes. Commands, snippets, custom columns and proxy settings have their own inheritance controls. Each workspace has its own jobs and operation log.
 
 Preferences > Shared global variables defines common values. Preferences > Profile variables has a scope selector for the whole profile or a category. Job editor > Variables adds a local definition. For ordinary names, job takes precedence over category, profile, then shared/default values. Legacy override data can affect the final fallback. Category matching ignores case; variable names are case-sensitive.
 
-View > Theme offers Light, Dark and Black. Click headers to sort; Show groups groups by category. Custom columns can refresh without fetching new content. Size is the saved file's size, while Progress indicates active retrieval/download or known pending size.
+View > Theme offers Light, Dark and Black. Click headers to sort; each profile remembers its own sort column and direction. Show groups groups by category. Custom columns can refresh without fetching new content. Size is the saved file's size, while Progress indicates active retrieval/download or known pending size.
 
 | Shortcut | Action |
 |---|---|

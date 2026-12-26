@@ -25,8 +25,8 @@ public partial class MainWindow
     private MainWindow VisibleSession => UiOwner.displayedSession ?? UiOwner;
     private bool HasRunningProfiles => UiOwner.operation is not null ||
         UiOwner.dashboardWorkers.Values.Any(session => session.operation is not null || session.dashboardBatchInProgress);
-    private bool HasProfileEditors => UiOwner.jobEditors.Count > 0 ||
-        UiOwner.dashboardWorkers.Values.Any(session => session.jobEditors.Count > 0 || session.editingSettings);
+    private bool HasProfileEditors => UiOwner.jobEditors.Count > 0 || UiOwner.managingVersions ||
+        UiOwner.dashboardWorkers.Values.Any(session => session.jobEditors.Count > 0 || session.editingSettings || session.managingVersions);
 
     private void InitializeSessionSurface()
     {

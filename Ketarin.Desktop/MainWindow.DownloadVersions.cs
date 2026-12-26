@@ -120,9 +120,13 @@ public partial class MainWindow
             : null;
     }
 
-    private void ManageDownloadedVersions(object sender, RoutedEventArgs args)
+    private bool managingVersions;
+    private void ManageDownloadedVersions(object sender, RoutedEventArgs args) => ShowDownloadedVersions(false);
+    private void RollbackDownloadedVersion(object sender, RoutedEventArgs args) => ShowDownloadedVersions(true);
+
+    private void ShowDownloadedVersions(bool rollbackFirst)
     {
-        if (operation is not null || Selected is not { } row) return;
+        if (operation is not null || managingVersions || Jobs.SelectedItems.Count != 1 || Selected is not { } row) return;
         var list = new ListView { SelectionMode = SelectionMode.Single, MinHeight = 170 };
         var view = new GridView();
         view.Columns.Add(new GridViewColumn { Header = "Version", Width = 150, DisplayMemberBinding = new System.Windows.Data.Binding("Label") });
@@ -132,12 +136,13 @@ public partial class MainWindow
         var pin = new Button { Content = "Pin" };
         var open = new Button { Content = "Open File" };
         var folder = new Button { Content = "Open folder" };
+        var rollback = new Button { Content = "Rollback" };
         var remove = new Button { Content = "Delete version" };
         var close = new Button { Content = "Close", IsCancel = true, IsDefault = true };
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        foreach (var button in new[] { pin, open, folder, remove, close }) buttons.Children.Add(button);
+        foreach (var button in new[] { rollback, pin, open, folder, remove, close }) buttons.Children.Add(button);
         var content = new DockPanel { Margin = new Thickness(12) };
-        var hint = new TextBlock { Text = "Pinned versions are protected from automatic cleanup. Retention settings are in the job's Advanced settings.",
+        var hint = new TextBlock { Text = "Rollback makes a retained package current without installing it or deleting other versions. Pinned versions are protected from automatic cleanup.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         DockPanel.SetDock(hint, Dock.Top);
         content.Children.Add(hint);
@@ -154,6 +159,9 @@ public partial class MainWindow
             pin.Content = selected?.Pinned == true ? "Unpin" : "Pin";
             pin.IsEnabled = open.IsEnabled = folder.IsEnabled = selected is not null;
             remove.IsEnabled = selected is { Latest: false, Entry: not null };
+            rollback.IsEnabled = selected is { Entry: not null, Hash: not null }
+                && (bool?)selected.Entry.Attribute("unverified") != true
+                && !DownloadVersions.SamePath(BackupFile.PreviousPath(row.Xml), selected.Path);
         }
         void Refresh(string? keep = null)
         {
@@ -190,6 +198,35 @@ public partial class MainWindow
             if (list.SelectedItem is DownloadVersions.VersionFile version)
                 TryAction(() => { using var process = Process.Start(new ProcessStartInfo(Path.GetDirectoryName(version.Path)!) { UseShellExecute = true }); });
         };
+        rollback.Click += async (_, _) =>
+        {
+            if (operation is not null || row.Xml.Document != backup || list.SelectedItem is not DownloadVersions.VersionFile version
+                || DownloadVersions.SamePath(BackupFile.PreviousPath(row.Xml), version.Path)) return;
+            if (MessageBox.Show(dialog, $"Make {version.Label} the current download?\n\n{version.Path}\n\nOther saved versions will be kept. This does not install the package.",
+                "Rollback", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            buttons.IsEnabled = list.IsEnabled = false;
+            var before = new XElement(row.Xml);
+            try
+            {
+                await DirectDownload.RollbackAsync(row.Xml, version, CancellationToken.None, WriteLog);
+                SetDirty();
+                if (dirty && (backupPath is null || !JobDatabase.IsDatabase(backupPath)) && !Save()
+                    || dirty && backupPath is not null && JobDatabase.IsDatabase(backupPath))
+                {
+                    row.Xml.ReplaceAttributes(before.Attributes());
+                    row.Xml.ReplaceNodes(before.Nodes());
+                    throw new IOException("The rollback could not be saved. The current download is unchanged.");
+                }
+                row.OutputFolder = Path.GetDirectoryName(version.Path);
+                row.RefreshDefinition();
+                row.Report("Rolled back", JobIndicator.Update);
+                Status.Text = "Rollback complete. Install is optional.";
+                Refresh(version.Path);
+            }
+            catch (Exception error) when (IsExpected(error))
+            { MessageBox.Show(dialog, error.Message, "Rollback", MessageBoxButton.OK, MessageBoxImage.Warning); Refresh(); }
+            finally { buttons.IsEnabled = list.IsEnabled = true; }
+        };
         remove.Click += async (_, _) =>
         {
             if (list.SelectedItem is not DownloadVersions.VersionFile version || version.Latest) return;
@@ -208,7 +245,11 @@ public partial class MainWindow
         };
         dialog.Closing += (_, e) => { if (!buttons.IsEnabled) e.Cancel = true; };
         close.Click += (_, _) => dialog.Close();
-        Refresh();
-        dialog.ShowDialog();
+        Refresh(rollbackFirst ? DownloadVersions.Available(row.Xml).FirstOrDefault(file => file.Entry is not null
+            && file.Hash is not null && (bool?)file.Entry.Attribute("unverified") != true
+            && !DownloadVersions.SamePath(BackupFile.PreviousPath(row.Xml), file.Path))?.Path : null);
+        managingVersions = true;
+        try { dialog.ShowDialog(); }
+        finally { managingVersions = false; }
     }
 }

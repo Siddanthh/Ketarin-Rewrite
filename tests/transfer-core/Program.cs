@@ -1,5 +1,20 @@
 using System.Buffers.Binary;
 using System.Text;
+if (Environment.GetEnvironmentVariable("KETARIN_TEST_ROLLBACK") == "1")
+{
+    await RollbackTests.RunAsync();
+    return;
+}
+if (Environment.GetEnvironmentVariable("KETARIN_TEST_SETTINGS_INHERITANCE") == "1")
+{
+    WorkspaceArchitectureTests.VerifySettingsInheritance();
+    return;
+}
+if (Environment.GetEnvironmentVariable("KETARIN_TEST_LEGACY_CLEANUP_DB") is { Length: > 0 } legacyDb)
+{
+    await WorkspaceArchitectureTests.VerifyLegacyCleanup(legacyDb);
+    return;
+}
 static byte[] Number(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32BigEndian(b,v); return b; }
 static byte[] Bytes(string value) { var data = Encoding.UTF8.GetBytes(value); return [..Number((uint)data.Length), ..data]; }
 static byte[] Packet(byte type, params byte[][] fields) { byte[] content = [type, ..fields.SelectMany(x=>x)]; return [..Number((uint)content.Length), ..content]; }
@@ -237,6 +252,25 @@ WorkspaceArchitectureTests.Run();
 await GitHubRepositorySourceTests.Run();
 await GitHubReleaseChannelTests.Run();
 await SecurityAuditTests.RunAsync();
+if (OperatingSystem.IsWindows())
+{
+    var folder = Directory.CreateTempSubdirectory("ketarin-script-cleanup-").FullName;
+    var messages = new List<string>();
+    try
+    {
+        using (var locked = File.Open(Path.Combine(folder, "locked.txt"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            ScriptHook.CleanupTemporaryDirectory(folder, messages.Add);
+            if (!Directory.Exists(folder) || !messages.Any(message => message.Contains("Could not clean up")))
+                throw new Exception("Script cleanup should report a locked directory without throwing.");
+        }
+        ScriptHook.CleanupTemporaryDirectory(folder, messages.Add);
+        if (Directory.Exists(folder)) throw new Exception("Unlocked script fixture was not cleaned up.");
+        Console.WriteLine("PASS: script temporary directory cleanup reports locked files without masking command results.");
+    }
+    finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+}
+
 
 // Structured progress callbacks preserve the flat profile / CLI log and isolate steps.
 {

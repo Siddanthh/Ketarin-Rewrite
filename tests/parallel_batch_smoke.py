@@ -2,7 +2,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
-from threading import Barrier, Lock, Thread
+from threading import Barrier, Event, Lock, Thread
 from time import sleep
 from xml.etree.ElementTree import Element, SubElement, ElementTree
 
@@ -16,6 +16,7 @@ class Origin(BaseHTTPRequestHandler):
     recoverable_downloads = 0
     planning = Barrier(2, timeout=5)
     checking = Barrier(2, timeout=5)
+    pipeline_third = Event()
 
     def do_HEAD(self):
         if self.path == "/redirect-start":
@@ -25,6 +26,9 @@ class Origin(BaseHTTPRequestHandler):
             return
         if self.path == "/redirect-end":
             sleep(2.2)
+        if self.path == "/pipeline-slow" and not self.pipeline_third.wait(5):
+            self.send_error(500, "Other update did not proceed during resolution")
+            return
         if self.path in {"/plan-first", "/plan-second"}:
             self.planning.wait()
         if self.path in {"/check-first", "/check-second"}:
@@ -53,6 +57,8 @@ class Origin(BaseHTTPRequestHandler):
             self.send_response(403)
             self.end_headers()
             return
+        if self.path == "/pipeline-third":
+            self.pipeline_third.set()
         with self.lock:
             self.events.append(("start", self.path, set(self.active)))
             self.active.add(self.path)
@@ -157,6 +163,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as server, TemporaryDirectory
                          capture_output=True, text=True, timeout=15, check=True).stdout
         assert "Checked 2 check-only job(s)" in concurrent, concurrent
         assert (root / "plan-first.bin").exists() and (root / "plan-second.bin").exists()
+        # A slow destination lookup occupies only one slot: first and third must
+        # download before the slow lookup is allowed to finish.
+        document = Element("Jobs")
+        SubElement(SubElement(document, "DownloadSettings"), "ThreadCount").text = "2"
+        for name in ("pipeline-first", "pipeline-slow", "pipeline-third"):
+            entry = job(name)
+            target = str(root / ("{url:basefile}.bin" if name == "pipeline-slow" else name + ".bin"))
+            SubElement(entry, "TargetPath").text = target
+        ElementTree(document).write(xml)
+        pipelined = run(["dotnet", str(dll), "update-profile", str(xml)],
+                        capture_output=True, text=True, timeout=15, check=True).stdout
+        assert "Completed 3, failed 0" in pipelined, pipelined
+        assert pipelined.index("pipeline-first: Downloaded update") < pipelined.index("pipeline-slow: Downloaded update"), pipelined
+        assert (root / "pipeline-third.bin").read_bytes() == b"pass"
         document = Element("Jobs")
         SubElement(job("redirect-start"), "CheckForUpdatesOnly").text = "true"
         ElementTree(document).write(xml)

@@ -80,7 +80,21 @@ public partial class MainWindow
         return TryAction(() =>
         {
             var destination = global ? new XDocument(new XElement("Jobs", GlobalSettings().Elements())) : backup;
+            var previousHooks = destination.Root!.Element("GlobalHooks") is { } previous ? new XElement(previous) : null;
             var skipped = WorkspaceSettingsFile.Import(destination, picker.FileName, out var desktopView);
+            var incomingHooks = destination.Root!.Element("GlobalHooks");
+            if (incomingHooks is not null && !XNode.DeepEquals(previousHooks, incomingHooks) && HasAutomaticHooks(incomingHooks))
+            {
+                if (global)
+                {
+                    preferences.GlobalRunDownloadHooks = false;
+                    foreach (var path in profilePaths.Concat(preferences.HookWorkspaces).Concat(preferences.ProfileHookOverrides.Keys)
+                        .Distinct(StringComparer.OrdinalIgnoreCase).Where(path => preferences.HookOverride(path) == true).ToArray())
+                        preferences.SetHookOverride(path, false);
+                    MessageBox.Show(owner, "Imported global commands were detected. Global script hooks are now disabled. Review commands and any explicit profile permissions before updating.", "Imported scripts", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else if (backupPath is not null) { ReviewImportedHooks(backupPath); SavePreferences(); }
+            }
             if (global)
             {
                 preferences.GlobalWorkspaceSettings = new XElement("WorkspaceSettings", destination.Root!.Elements()
@@ -89,7 +103,7 @@ public partial class MainWindow
             }
             else
             {
-                WorkspaceDefaults.SetCustomized(backup.Root!, true);
+                if (!WorkspaceDefaults.UsesIndividualOverrides(backup.Root!)) WorkspaceDefaults.SetCustomized(backup.Root!, true);
                 SetDirty();
             }
             SharedVariables.Attach(backup, SharedVariables.Read());

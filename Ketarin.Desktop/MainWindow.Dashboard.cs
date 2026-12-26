@@ -301,6 +301,7 @@ public partial class MainWindow
         {
             completed++;
             Report();
+            Status.Text = $"{action} · {completed}/{total}";
         }));
         var state = Status.Text == "Canceled" ? "Canceled"
             : Status.Text == "Operation failed" ? "Failed" : "Finished";
@@ -374,7 +375,7 @@ public partial class MainWindow
     }
 
     private static void ReportBatchResult(JobRow row, string result, string? output) =>
-        row.Report(result, output is not null ? JobIndicator.Success
+        row.Report(result, output is not null || result == "Download check complete" ? JobIndicator.Success
             : result.StartsWith("Update available", StringComparison.Ordinal) ? JobIndicator.Update
             : result.StartsWith("No change", StringComparison.Ordinal) ? JobIndicator.Success
             : result == "Canceled" || result.StartsWith("Skipped", StringComparison.Ordinal) || result.StartsWith("Update status unknown", StringComparison.Ordinal)

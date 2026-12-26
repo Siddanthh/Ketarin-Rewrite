@@ -7,12 +7,14 @@ internal static class DownloadVersions
     internal const string ModeName = "VersionRetention";
     internal const string CountName = "VersionRetentionCount";
     internal const string SnapshotName = "RetainedInstallSnapshot";
+    internal static readonly XName RollbackAttribute = BackupFile.CurrentVersionAttribute.Namespace + "rollbackActive";
+    internal static bool RollbackActive(XElement job) => (bool?)job.Attribute(RollbackAttribute) == true;
 
     internal sealed record VersionFile(string Path, string Version, DateTimeOffset Date, string? Hash,
         long Size, bool Pinned, bool Latest, XElement? Entry)
     {
         public string Label => $"{(string.IsNullOrWhiteSpace(Version) ? System.IO.Path.GetFileName(Path) : Version)}"
-            + (Latest ? " (Latest)" : "") + (Pinned ? " (Pinned)" : "");
+            + (Latest ? " (Current)" : "") + (Pinned ? " (Pinned)" : "");
     }
 
     internal static string Mode(XElement job) => (string?)job.Element(ModeName) switch
@@ -124,7 +126,12 @@ internal static class DownloadVersions
     {
         var existing = Find(job, output);
         if (existing is not null && string.Equals((string?)existing.Attribute("sha256"), hash, StringComparison.OrdinalIgnoreCase))
-            return; // Force-downloading identical bytes does not create another version or change its snapshot.
+        {
+            // Switching back to the configured package after rollback may reuse an existing record.
+            job.SetElementValue("DownloadedVersion", (string?)existing.Attribute("version") ?? "");
+            job.Attribute(RollbackAttribute)?.Remove();
+            return; // Identical bytes do not create another version or change its snapshot.
+        }
 
         var values = new Dictionary<string, string>(job.Annotation<PlanningValues>()?.Values
             ?? new Dictionary<string, string>(), StringComparer.Ordinal);
@@ -180,7 +187,45 @@ internal static class DownloadVersions
         // are not silently deleted by switching back to legacy mode.
         var entry = NewEntry(output, version, hash, size, DateTimeOffset.UtcNow, pinned);
         entry.Add(snapshot);
+        if (job.Attribute(ChangeIndicator.NameAttribute) is { } indicatorName
+            && job.Attribute(ChangeIndicator.ValueAttribute) is { } indicatorValue)
+        {
+            entry.SetAttributeValue("indicatorName", indicatorName.Value);
+            entry.SetAttributeValue("indicatorValue", indicatorValue.Value);
+        }
         History(job).Add(entry);
+        job.Attribute(RollbackAttribute)?.Remove();
+    }
+
+    internal static void ActivateRetained(XElement job, VersionFile version)
+    {
+        // The caller has verified the file and holds its transfer lock. No files are moved.
+        if (!BackupFile.RememberDownloadedFile(job, version.Path) && !File.Exists(version.Path))
+            throw new FileNotFoundException("The retained package is missing.", version.Path);
+        job.SetElementValue("DownloadedVersion", version.Version);
+        job.SetElementValue("LastUpdated", version.Date == DateTimeOffset.MinValue ? null : version.Date.UtcDateTime);
+        var values = version.Entry?.Element("Values");
+        string? Saved(string name) => values?.Elements("Value").FirstOrDefault(value =>
+            (string?)value.Attribute("name") == name && (bool?)value.Attribute("missing") != true)?.Value;
+        job.SetElementValue("PriorDownloadVersion", Saved("previousversion"));
+        job.SetElementValue("PriorDownloadFile", Saved("previousfile"));
+        var indicator = (string?)version.Entry?.Attribute("indicatorName") ?? ChangeIndicator.Name(job);
+        var indicatorValue = (string?)version.Entry?.Attribute("indicatorValue");
+        if (indicatorValue is null && indicator is not null)
+        {
+            var historical = values?.Elements("Value").FirstOrDefault(value => (string?)value.Attribute("name") == indicator
+                && (bool?)value.Attribute("missing") != true && (bool?)value.Attribute("template") != true);
+            indicatorValue = historical?.Value;
+        }
+        if (indicator == ChangeIndicator.Name(job) && indicator is not null && indicatorValue is not null)
+            ChangeIndicator.Save(job, (indicator, indicatorValue));
+        else
+        {
+            job.Attribute(ChangeIndicator.NameAttribute)?.Remove();
+            job.Attribute(ChangeIndicator.ValueAttribute)?.Remove();
+        }
+        job.SetAttributeValue(RollbackAttribute, true);
+        MarkRetained(version.Entry);
     }
 
     internal static void ForgetUnretainedPrevious(XElement job, string? previous, string output)

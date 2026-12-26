@@ -16,6 +16,8 @@ internal static class FileUpdateCheck
     {
         var priorFile = BackupFile.PreviousPath(job);
         var checkOnly = ReadFlag(job, "CheckForUpdatesOnly");
+        if (!checkOnly && DownloadVersions.RollbackActive(job))
+            return (1, "Update available. A retained version is active after rollback; Update will return to the configured source.");
         var ignoreFileInformation = ReadFlag(job, "IgnoreFileInformation");
         var hasDownloadUrl = HasDownloadUrl(job);
         var checkTarget = !checkOnly && !ignoreFileInformation && hasDownloadUrl
@@ -76,13 +78,20 @@ internal static class FileUpdateCheck
             }
         }
         var hasFile = File.Exists(comparisonFile);
+        string? localHash = null;
+        async Task<string> HashAsync() => localHash ??= await DirectDownload.HashFileAsync(comparisonFile!, token);
+        if (hasFile && !checkOnly && !ignoreFileInformation && DownloadOptions.VerifyDownloadIntegrity(job)
+            && await DirectDownload.SavedFileHashAsync(job, comparisonFile!, token) is { } savedHash
+            && !string.Equals(savedHash, await HashAsync(), StringComparison.OrdinalIgnoreCase))
+            return (1, "Update available. The saved file was modified locally (SHA-256 differs).");
+
         if (ChecksumDocument.Enabled(job) && hasDownloadUrl)
         {
             if (earlyResponse is null) throw new InvalidDataException("Cannot resolve the package name for checksum verification.");
             var expected = await ChecksumDocument.ReadAsync(job, variables, client, TargetPathPreview.ResponseFileName(earlyResponse, probe.Url), token);
             if (hasFile && expected is not null)
             {
-                var hash = await DirectDownload.HashFileAsync(comparisonFile!, token);
+                var hash = await HashAsync();
                 var native = variables.SourceChecksum ?? await DownloadChecksum.ReadAsync(job, variables, token, forCheck: true);
                 var githubDigest = (earlyResponse as GitHubReleaseSource.AssetResponse)?.Sha256;
                 var matches = await expected.MatchesAsync(comparisonFile!, hash, token)
@@ -93,6 +102,7 @@ internal static class FileUpdateCheck
             }
         }
         string? baselineMessage = null;
+        string? unchangedIndicator = null;
         if (await ChangeIndicator.ResolveAsync(job, variables, token) is { } indicator)
         {
             var previous = ChangeIndicator.Previous(job, indicator.Name);
@@ -107,7 +117,7 @@ internal static class FileUpdateCheck
             else
             {
                 if (previous == indicator.Value && !JobVariables.UseBrowserForJob(job))
-                    return (0, $"No change found in '{indicator.Name}'.");
+                    unchangedIndicator = indicator.Name;
                 if (previous != indicator.Value)
                 {
                     if (checkOnly || !hasDownloadUrl) ChangeIndicator.Save(job, indicator);
@@ -116,15 +126,21 @@ internal static class FileUpdateCheck
             }
         }
 
+        if (unchangedIndicator is not null && (checkOnly || !hasDownloadUrl))
+            return (0, $"No change found in '{unchangedIndicator}'.");
+
         if (hasFile && BackupFile.SourceType(job) is (DotNetReleaseSource.Kind or GitHubAdditionalSources.RawFile) && variables.SourceChecksum is null)
             await variables.ResolveDownloadAsync(token);
         if (hasFile && (variables.SourceChecksum ?? await DownloadChecksum.ReadAsync(job, variables, token, forCheck: true)) is { } checksum)
         {
-            var hash = await DirectDownload.HashFileAsync(comparisonFile!, token);
+            var hash = await HashAsync();
             return await checksum.MatchesAsync(comparisonFile!, hash, token)
                 ? (0, "No change found. The previous file matches the expected checksum.")
                 : (1, "Update available. The previous file checksum differs.");
         }
+
+        if (unchangedIndicator is not null && earlyResponse is not GitHubReleaseSource.AssetResponse)
+            return (0, $"No change found in '{unchangedIndicator}'.");
 
         if (!hasDownloadUrl)
             return (null, baselineMessage ?? "Update status unknown. This job has no download URL or comparable indicator.");
@@ -142,7 +158,7 @@ internal static class FileUpdateCheck
             return (null, "Update status unknown. MEGA provides no comparable size or date via Megatools; configure a change indicator or checksum.");
         var github = response as GitHubReleaseSource.AssetResponse;
         if (github?.Sha256 is { } digest && hasFile)
-            return string.Equals(await DirectDownload.HashFileAsync(comparisonFile!, token), digest, StringComparison.OrdinalIgnoreCase)
+            return string.Equals(await HashAsync(), digest, StringComparison.OrdinalIgnoreCase)
                 ? (0, "No change found. The saved file matches GitHub's SHA-256.")
                 : (1, "Update available. The saved file differs from GitHub's SHA-256.");
         // A known size mismatch is evidence of a changed package even when a
@@ -152,7 +168,7 @@ internal static class FileUpdateCheck
         if (sizeComparison.Comparison == 1)
             return sizeComparison;
         var githubAsset = github?.Identity;
-        if (await DirectDownload.MatchSavedEntityTagAsync(job, comparisonFile, url, response.Headers.ETag, token, githubAsset)
+        if (await DirectDownload.MatchSavedEntityTagAsync(job, comparisonFile, url, response.Headers.ETag, token, githubAsset, localHash)
             is { } sameEntity)
             return githubAsset is not null
                 ? sameEntity ? (0, "No change found in the GitHub package.") : (1, "Update available. The GitHub package or saved file changed.")

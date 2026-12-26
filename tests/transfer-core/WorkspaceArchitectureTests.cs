@@ -3,8 +3,69 @@ using System.Xml.Linq;
 
 internal static class WorkspaceArchitectureTests
 {
+    internal static async Task VerifyLegacyCleanup(string legacyDb)
+    {
+        var folder = Directory.CreateTempSubdirectory("ketarin-legacy-cleanup-").FullName;
+        try
+        {
+            var previous = Path.Combine(folder, "old.bin");
+            var output = Path.Combine(folder, "new.bin");
+            var owner = Guid.NewGuid();
+            var job = new XElement("ApplicationJob", new XAttribute("Guid", owner),
+                new XElement("PreviousLocation", output), new XElement("DeletePreviousFile", true));
+            var doc = new XDocument(new XElement("Jobs", job));
+            File.WriteAllText(output, "new");
+            File.WriteAllText(previous, "legacy");
+            var cleanup = typeof(DirectDownload).GetMethod("CleanPreviousAsync",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            var messages = new List<string>();
+            async Task Clean(params string[] profiles)
+            {
+                doc.RemoveAnnotations<DirectDownload.OtherProfileFiles>();
+                doc.AddAnnotation(new DirectDownload.OtherProfileFiles(profiles));
+                await (Task)cleanup.Invoke(null, [job, previous, owner, output, CancellationToken.None, (Action<string>)messages.Add, null])!;
+            }
+            await Clean(legacyDb);
+            if (File.Exists(previous)) throw new Exception("Inactive legacy DB prevented deleting a previous download.");
+            File.WriteAllText(previous, "legacy");
+            var active = Path.Combine(folder, "active.db");
+            JobDatabase.Create(new XDocument(new XElement("Jobs", new XElement("ApplicationJob",
+                new XElement("PreviousLocation", previous)))), active);
+            await Clean(legacyDb, active);
+            if (!File.Exists(previous) || !messages.Any(message => message.Contains("active.db")))
+                throw new Exception("Cleanup did not protect another rewrite profile's file or explain why.");
+            Console.WriteLine("PASS: legacy source database does not block cleanup, active rewrite profile ownership still does.");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    internal static void VerifySettingsInheritance()
+    {
+        var root = new XElement("Jobs", new XElement("DownloadSettings", new XElement("RetryCount", 7)),
+            new XElement("GlobalHooks"));
+        var doc = new XDocument(root);
+        var defaults = new XElement("WorkspaceSettings", new XElement("DownloadSettings",
+            new XElement("RetryCount", 2), new XElement("ThreadCount", 3)), new XElement("GlobalHooks", new XElement("ExecuteCommand", "echo example")));
+        WorkspaceDefaults.Attach(doc, defaults);
+        WorkspaceDefaults.SetIndividualOverrides(root);
+        var effective = WorkspaceDefaults.Section(root, "DownloadSettings")!;
+        if ((int?)effective.Element("RetryCount") != 7 || (int?)effective.Element("ThreadCount") != 3
+            || WorkspaceDefaults.Section(root, "GlobalHooks")!.HasElements)
+            throw new Exception("Independent field and empty-collection overrides failed.");
+        defaults.Element("DownloadSettings")!.SetElementValue("ThreadCount", 5);
+        root.Element("DownloadSettings")!.Element("RetryCount")!.Remove();
+        effective = WorkspaceDefaults.Section(root, "DownloadSettings")!;
+        if ((int?)effective.Element("RetryCount") != 2 || (int?)effective.Element("ThreadCount") != 5)
+            throw new Exception("Reset field did not follow global values.");
+        root.Element("GlobalHooks")!.Remove();
+        if (!WorkspaceDefaults.Section(root, "GlobalHooks")!.HasElements)
+            throw new Exception("Reset command collection did not inherit.");
+        Console.WriteLine("PASS: individual field inheritance, reset, global changes and empty collection override.");
+    }
+
     internal static void Run()
     {
+        VerifySettingsInheritance();
         var original = XElement.Parse("<ApplicationJob Guid='same' cached='old' remove='yes'><Name>Before</Name><PreviousLocation>old.zip</PreviousLocation><Notes>remove</Notes><Tag>a</Tag><Tag>b</Tag></ApplicationJob>");
         var live = new XElement(original);
         live.SetElementValue("PreviousLocation", "new.zip");

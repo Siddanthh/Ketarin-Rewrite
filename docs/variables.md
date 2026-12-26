@@ -13,7 +13,7 @@ Configure a source URL, Load, inspect the result, then Apply variables. Find sea
 
 For a title Release v2.14.0, use Release v([\d.]+). The Match field selects the occurrence (1 = first; 3 = third). RTL counts matches from right to left. Leave Match blank to use 1. Non-positive or non-integer values cannot be saved; requesting a later match that does not exist reports an extraction error. Highlight the desired value in loaded source and use the regex suggestion context menu; review the generated pattern against future versions.
 
-Global Settings > General > Cache fetched pages is enabled by default. It reuses matching GET responses during a job run and within a variable editor session, without saving pages to disk. Load always requests a fresh response; POST requests are not cached.
+Global Settings > Downloads > Cache fetched pages is enabled by default. It reuses matching GET responses during a job run and within a variable editor session, without saving pages to disk. Load always requests a fresh response; POST requests are not cached.
 
 JSON API example:
     
