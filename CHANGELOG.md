@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.55
+
+- Prepare the next release candidate for final manual testing. No functional changes since RC54.
+
 ## 1.0.0-rc.54
 
 - Detect changes to saved files using their recorded checksum even without an ETag or when a version indicator is unchanged.
