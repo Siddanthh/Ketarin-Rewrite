@@ -160,6 +160,9 @@ public partial class MainWindow
         bool fromHelp = false)
     {
         checkingUpdates = true;
+        var timer = Stopwatch.StartNew();
+        IProgress<string> timing = new Progress<string>(WriteLog);
+        WriteLog("Checking for Ketarin updates…");
         try
         {
             var installed = ReleaseVersion.Parse(InstalledTag);
@@ -169,7 +172,7 @@ public partial class MainWindow
             {
                 // DesktopProxy applies the user's global proxy through HttpClient.DefaultProxy.
                 using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.All });
-                return await ApplicationUpdates.LatestAsync(client, candidates, timeout.Token);
+                return await ApplicationUpdates.LatestAsync(client, candidates, timeout.Token, timing.Report);
             });
             if (updateLifetime.IsCancellationRequested) return;
             onSuccess?.Invoke(release);
@@ -180,12 +183,14 @@ public partial class MainWindow
                 SavePreferences();
                 RefreshUpdateBar();
             }
+            WriteLog($"Ketarin update check completed in {timer.Elapsed.TotalSeconds:F3}s.");
             if (fromHelp && !ApplicationUpdates.Offer(release, installed, null, true))
                 MessageBox.Show(this, release is null ? "No published release was found for this channel."
                     : $"Ketarin {InstalledTag} is up to date.", "Ketarin updates");
         }
         catch (Exception error)
         {
+            WriteLog($"Ketarin update check stopped after {timer.Elapsed.TotalSeconds:F3}s ({error.GetType().Name}).");
             var message = error is HttpRequestException ? error.Message : "Unable to check for updates. Please try again later.";
             if (fromHelp && !updateLifetime.IsCancellationRequested)
                 MessageBox.Show(this, message, "Ketarin updates", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -208,10 +213,13 @@ public partial class MainWindow
         return Task.Run(() => PendingHelper.PrepareAsync(stage, InstalledTag, selected, candidates, proxy, token), token);
     }
 
-    private static Task<UpdatePackage.Stage> PrepareUpdateAsync(ApplicationRelease selected, bool candidates,
-        IProgress<AssetProgress> progress, CancellationToken token) =>
-        Task.Run(() => ReleaseDownloads.PrepareAsync(InstalledTag, selected, candidates, AppContext.BaseDirectory,
-            progress, token), token);
+    private Task<UpdatePackage.Stage> PrepareUpdateAsync(ApplicationRelease selected, bool candidates,
+        IProgress<AssetProgress> progress, CancellationToken token)
+    {
+        IProgress<string> timing = new Progress<string>(WriteLog);
+        return Task.Run(() => ReleaseDownloads.PrepareAsync(InstalledTag, selected, candidates, AppContext.BaseDirectory,
+            progress, token, timing.Report), token);
+    }
 
     private void ShowRelease(Window owner, ApplicationRelease release) =>
         CreateReleaseDialog(owner, release).ShowDialog();

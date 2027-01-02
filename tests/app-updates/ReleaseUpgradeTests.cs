@@ -5,11 +5,16 @@ using Ketarin;
 internal static class ReleaseUpgradeTests
 {
     // Exercise the first supported upgrade against the actual published inventory.
-    // Download only in the RC90 Windows packaging job. Never launch either archive.
+    // Download only in the RC91 Windows packaging job. Never launch either archive.
     internal static async Task RunAsync(string installedArchive, string candidateArchive)
     {
-        const string current = "1.0.0-rc.89", candidate = "1.0.0-rc.90";
-        const string publishedHash = "571db87ce580eaadd14a1ee1dbf4d619584092d0192111ade27c1c8b84eac30d";
+        const string candidate = "1.0.0-rc.91";
+        var (current, publishedHash) = Path.GetFileName(installedArchive) switch
+        {
+            "rc89.zip" => ("1.0.0-rc.89", "571db87ce580eaadd14a1ee1dbf4d619584092d0192111ade27c1c8b84eac30d"),
+            "rc90.zip" => ("1.0.0-rc.90", "9b1408ec02131ae16361d6f7c5f68c82b1ffbdfa801906688ed21c09500b0bfd"),
+            _ => throw new InvalidDataException("Unknown installed archive.")
+        };
         using var installed = File.OpenRead(installedArchive);
         using var proposed = File.OpenRead(candidateArchive);
         var candidateHash = Convert.ToHexStringLower(SHA256.HashData(proposed));

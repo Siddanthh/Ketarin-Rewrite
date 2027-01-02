@@ -26,11 +26,11 @@ cases = []
 for project in ("app-updates", "browser-core", "transfer-core", "regex-suggestion"):
     csproj = next((ROOT / "tests" / project).glob("*.csproj"))
     cases.append((project, ["dotnet", "run", "--project", str(csproj), "-c", "Release"] + (["--no-restore"] if args.no_restore else []), {}))
-# Compare the first supported installed release with the exact ZIP built by Windows CI.
+# Compare both supported installed releases with the exact ZIP built by Windows CI.
 if (os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "win32"
-        and "<Version>1.0.0-rc.90</Version>" in (ROOT / "Directory.Build.props").read_text()):
+        and "<Version>1.0.0-rc.91</Version>" in (ROOT / "Directory.Build.props").read_text()):
     candidate = args.publish_dir.resolve().parent / "Ketarin-Windows-x64.zip"
-    cases.append(("rc89-upgrade", [sys.executable, str(ROOT / "tests/verify_rc89_upgrade.py"), str(candidate)], {}))
+    cases.append(("rc89-rc90-upgrade", [sys.executable, str(ROOT / "tests/verify_rc89_upgrade.py"), str(candidate)], {}))
 transfer = next(command for name, command, _ in cases if name == "transfer-core")
 cases.append(("shared-merge", transfer + ["--", "--shared-merge"], {}))
 cases.append(("transfer-rollback", transfer, {"KETARIN_TEST_ROLLBACK": "1"}))

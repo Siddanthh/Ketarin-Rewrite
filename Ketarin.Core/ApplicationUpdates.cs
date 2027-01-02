@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -44,12 +45,13 @@ internal static class ApplicationUpdates
     internal static bool Offer(ApplicationRelease? release, ReleaseVersion installed, string? skipped, bool manual) =>
         release is not null && (manual || release.Tag != skipped) && ReleaseVersion.Parse(release.Tag).CompareTo(installed) > 0;
 
-    internal static async Task<ApplicationRelease?> LatestAsync(HttpClient client, bool candidates, CancellationToken token)
+    internal static async Task<ApplicationRelease?> LatestAsync(HttpClient client, bool candidates, CancellationToken token, Action<string>? log = null)
     {
         ApplicationRelease? latest = null;
         ReleaseVersion? best = null;
         for (int page = 1; ; page++)
         {
+            var timer = Stopwatch.StartNew();
             var uri = new Uri($"https://api.github.com{Path}?per_page=100&page={page}");
             for (int redirect = 0; ; redirect++)
             {
@@ -69,7 +71,10 @@ internal static class ApplicationUpdates
                     throw new HttpRequestException("GitHub denied or rate-limited the check. Please try again later.");
                 response.EnsureSuccessStatusCode();
                 await response.Content.LoadIntoBufferAsync(16 * 1024 * 1024, token).ConfigureAwait(false);
-                using var data = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+                var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+                log?.Invoke($"Ketarin update: GitHub Releases API page {page} received in {timer.Elapsed.TotalSeconds:F3}s.");
+                timer.Restart();
+                using var data = JsonDocument.Parse(bytes);
                 var rows = data.RootElement;
                 foreach (var row in rows.EnumerateArray())
                 {
@@ -87,6 +92,7 @@ internal static class ApplicationUpdates
                     best = version;
                     latest = new(tag, row.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "");
                 }
+                log?.Invoke($"Ketarin update: parsed and compared {rows.GetArrayLength()} releases in {timer.Elapsed.TotalSeconds:F3}s.");
                 if (rows.GetArrayLength() < 100) return latest;
                 break;
             }

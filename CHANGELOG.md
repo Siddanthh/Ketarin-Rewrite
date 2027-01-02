@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0-rc.91
+
+**Windows x64 prerelease · .NET 10 · Changes since RC90**
+
+### Ketarin updates
+
+- Review available updates from **Help → Check for Updates…** or **Global settings → Updates → Check now**. In Settings, **Save settings and review update…** applies your changes before opening the release notes. Eligible installations can then choose **Install update…**.
+- Fetch both release checksums in parallel. Preparation now shows which ZIP or verification step is in progress. Installation still requires confirmation.
+- The activity log shows GitHub response times, release selection time and total check time. During preparation it records checksum retrieval, both ZIP downloads, package validation, extraction and installed file checks. These diagnostics start in RC91.
+
+### Downloads and profiles
+
+- Microsoft .NET jobs automatically try Microsoft’s Azure Blob host when the usual feed or initial package request encounters a connection failure, timeout or server error. Ketarin logs the fallback and still verifies SHA-512.
+- Forgejo and GitLab release jobs log the server, asset count, anonymous access or successful token number, and whether cached or prefetched data was used. Token values stay private.
+- In **Custom** profile order, the dragged row follows the pointer and surrounding rows slide into place. Cancelling preserves the original order. The animation respects the Windows animation setting.
+
+Back up profiles and portable settings before upgrading. RC89 and RC90 users with intact packages can use the Release Candidate channel. RC88 and earlier require manual installation. [Update and recovery instructions](https://github.com/Siddanthh/Ketarin-Rewrite/blob/v1.0.0-rc.91/docs/updates.md)
+
+[Full comparison since RC90](https://github.com/Siddanthh/Ketarin-Rewrite/compare/v1.0.0-rc.90...v1.0.0-rc.91)
+
 ## 1.0.0-rc.90
 
 **Windows x64 prerelease · .NET 10 · Changes since RC89**

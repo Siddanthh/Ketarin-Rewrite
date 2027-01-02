@@ -26,7 +26,12 @@ async Task<ApplicationRelease?> Read(bool rc, params HttpResponseMessage[] respo
     using var client = new HttpClient(new Fake(responses));
     return await ApplicationUpdates.LatestAsync(client, rc, default);
 }
-var release = await Read(true, Json(page));
+var timing = new List<string>();
+ApplicationRelease? release;
+using (var timed = new HttpClient(new Fake([Json(page)])))
+    release = await ApplicationUpdates.LatestAsync(timed, true, default, timing.Add);
+Check(timing.Count == 2 && timing[0].Contains("GitHub Releases API page 1") &&
+    timing[1].Contains("parsed and compared 7 releases") && timing.All(line => !line.Contains("Notes")), "Update timing");
 Check(release is { Tag: "v1.0.0-rc.100", Notes: "Notes" } && (await Read(false, Json(page)))?.Tag == "v0.9.0", "Channels");
 Check(!ApplicationUpdates.Offer(release, stable, null, true) && !ApplicationUpdates.Offer(release, next, null, true)
     && !ApplicationUpdates.Offer(release, old, release!.Tag, false) && ApplicationUpdates.Offer(release, old, release.Tag, true), "Skip and downgrade");

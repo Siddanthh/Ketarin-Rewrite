@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -15,7 +16,7 @@ internal static class ReleaseDownloads
     });
 
     internal static async Task<UpdatePackage.Stage> PrepareAsync(string installedTag, ApplicationRelease release,
-        bool candidates, string root, IProgress<AssetProgress>? progress, CancellationToken token)
+        bool candidates, string root, IProgress<AssetProgress>? progress, CancellationToken token, Action<string>? log = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (!UpdateHandoff.SupportsOwnership(installedTag) || !ApplicationUpdates.Offer(release, ReleaseVersion.Parse(installedTag), null, true) ||
@@ -26,29 +27,50 @@ internal static class ReleaseDownloads
         deadline.CancelAfter(TimeSpan.FromMinutes(15));
         token = deadline.Token;
         var stage = new UpdatePackage.Stage();
+        var timer = Stopwatch.StartNew();
+        var phase = "checksum retrieval";
+        void Next(string next)
+        {
+            log?.Invoke($"Ketarin update: {phase} took {timer.Elapsed.TotalSeconds:F3}s.");
+            phase = next;
+            timer.Restart();
+        }
         try
         {
             var current = "v" + installedTag.TrimStart('v');
             progress?.Report(new(current, 0, null, $"Fetching checksums for {current} and {release.Tag}…"));
             var hashes = await ChecksumsAsync(client, current, release.Tag, token).ConfigureAwait(false);
+            Next($"installed ZIP download ({current})");
             progress?.Report(new(current, 0, null, $"Requesting the installed package {current}…"));
             var original = await Download(client, current, stage, "installed.zip", progress, token, hashes.Installed).ConfigureAwait(false);
-            progress?.Report(new(current, 0, null, "Checking installed files and staging the helper…"));
+            Next("installed ZIP validation and extraction");
+            progress?.Report(new(current, 0, null, "Validating the installed ZIP and staging the helper…"));
             UpdatePackage old;
             using (var file = PackageFileGuard.OpenWindows(Path.Combine(stage.Root, "installed.zip"), false))
             {
                 old = UpdatePackage.Verify(file, current[1..], original);
                 await UpdatePackage.StageAsync(file, current[1..], original, token, stage).ConfigureAwait(false);
             }
+            Next($"new ZIP download ({release.Tag})");
             progress?.Report(new(release.Tag, 0, null, $"Requesting the new package {release.Tag}…"));
             var proposed = await Download(client, release.Tag, stage, "proposed.zip", progress, token, hashes.Target).ConfigureAwait(false);
+            Next("new ZIP validation");
             progress?.Report(new(release.Tag, 0, null, "Verifying the downloaded package…"));
             using var next = PackageFileGuard.OpenWindows(Path.Combine(stage.Root, "proposed.zip"), false);
-            stage.RecoveryOnly = old.RecoveryRequired(root, UpdatePackage.Verify(next, release.Tag[1..], proposed));
+            var verified = UpdatePackage.Verify(next, release.Tag[1..], proposed);
+            Next("installed file and recovery checks");
+            progress?.Report(new(current, 0, null, "Checking installed files…"));
+            stage.RecoveryOnly = old.RecoveryRequired(root, verified);
+            log?.Invoke($"Ketarin update: {phase} took {timer.Elapsed.TotalSeconds:F3}s.");
             token.ThrowIfCancellationRequested();
             return stage;
         }
-        catch { stage.Dispose(); throw; }
+        catch (Exception error)
+        {
+            stage.Dispose();
+            log?.Invoke($"Ketarin update: {phase} stopped after {timer.Elapsed.TotalSeconds:F3}s ({error.GetType().Name}).");
+            throw;
+        }
     }
 
     internal static async Task<(string Installed, string Target)> ChecksumsAsync(HttpClient client,
