@@ -336,6 +336,25 @@ internal static class Program
         {
             Action("LoadBackup", profile);
             window.Show();
+            var factory = type.GetMethod("CreateReleaseDialog", flags)!;
+            var release = Activator.CreateInstance(factory.GetParameters()[1].ParameterType, "v99.0.0", "Fixture notes");
+            var editing = type.GetField("editingSettings", flags)!;
+            editing.SetValue(window, true);
+            try
+            {
+                var update = (Window)factory.Invoke(window, [window, release])!;
+                var layout = (DockPanel)update.Content;
+                var buttons = layout.Children.OfType<WrapPanel>().Single().Children.OfType<Button>()
+                    .ToDictionary(b => b.Content.ToString()!);
+                Assert(!buttons["Install update…"].IsEnabled && buttons["View release"].IsEnabled &&
+                    buttons["Skip this version"].IsEnabled && buttons["Remind me later"].IsEnabled,
+                    "Settings must block installation while retaining manual actions.");
+                Assert(layout.Children.OfType<TextBox>().Single().Text == "Fixture notes" &&
+                    layout.Children.OfType<ProgressBar>().Single().Visibility == Visibility.Collapsed,
+                    "Update dialog did not initialize notes and idle progress.");
+                update.Close();
+            }
+            finally { editing.SetValue(window, false); }
             Assert(!Effective() && Override() is null, "Automatic scripts must default to disabled.");
             var operationField = type.GetField("operation", flags)!;
             using (var running = new CancellationTokenSource())

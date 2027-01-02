@@ -62,6 +62,10 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var receipt = Environment.GetEnvironmentVariable(StageCleanup.Variable);
+        Environment.SetEnvironmentVariable(StageCleanup.Variable, null);
+        var readyNonce = Environment.GetEnvironmentVariable(UpdatePackage.ReadyVariable);
+        Environment.SetEnvironmentVariable(UpdatePackage.ReadyVariable, null);
         var preferences = DesktopPreferences.Load();
         PowerShellRuntime.Use7 = preferences.UsePowerShell7;
         JobVariables.CacheFetchedPages = preferences.CacheFetchedPages;
@@ -115,6 +119,13 @@ public partial class App : Application
             else if (System.IO.File.Exists(perUser))
                 window.LoadBackup(perUser);
             window.ShowDashboard();
+        }
+        if (e.Args.Length == 0 && readyNonce != null)
+        {
+            await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            if (window.IsLoaded && window.IsVisible) await UpdatePackage.SignalReadyAsync(readyNonce, receipt,
+                folder => window.Dispatcher.InvokeAsync(() => MessageBox.Show(window,
+                    $"Update staging was retained for inspection at {folder}", "Ketarin update")));
         }
         _ = window.Dispatcher.InvokeAsync(window.UpdateOnStartup, System.Windows.Threading.DispatcherPriority.Background);
         _ = window.Dispatcher.InvokeAsync(window.StartUpdateChecks, System.Windows.Threading.DispatcherPriority.Background);

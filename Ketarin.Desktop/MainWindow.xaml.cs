@@ -103,6 +103,11 @@ public partial class MainWindow : Window
     {
         if (dashboardHost is not null)
             return;
+        if (updateCoordinator.Closing && !UpdateIdle())
+        {
+            e.Cancel = true;
+            return;
+        }
         if (HasRunningProfiles)
         {
             CancelAllProfileOperations();
@@ -122,15 +127,34 @@ public partial class MainWindow : Window
             {
                 if (!session.CanReplace()) { e.Cancel = true; return; }
             }
+            if (updateCoordinator.Closing)
+            {
+                // Keep every session intact if the helper expired during a save prompt.
+                e.Cancel = true;
+                if (!UpdateIdle() || closingHelper == null) return;
+                CaptureWindowPlacement();
+                CaptureColumnLayout();
+                if (!TryAction(() => SavePreferences(reportFailure: true)) || !UpdateIdle()) return;
+                if (!closingHelper.Acknowledge())
+                {
+                    MessageBox.Show(this, "The updater is no longer ready. Ketarin will stay open. Please retry the update.",
+                        "Ketarin update", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                e.Cancel = false;
+            }
             RestoreDashboardSurface();
             foreach (var session in dashboardWorkers.Values.ToArray())
             {
                 session.dirty = false; // CanReplace explicitly approved saving or discarding.
                 ReleaseIdleSession(session);
             }
-            CaptureWindowPlacement();
-            CaptureColumnLayout();
-            SavePreferences();
+            if (!updateCoordinator.Closing)
+            {
+                CaptureWindowPlacement();
+                CaptureColumnLayout();
+                SavePreferences();
+            }
             windowClosingAccepted = true;
         }
     }

@@ -150,7 +150,24 @@ public partial class MainWindow
         if (preferences.LatestRelease is { } release) ShowRelease(this, release);
     }
 
-    private void ShowRelease(Window owner, ApplicationRelease release)
+    private Task<PendingHelper> PrepareHelperAsync(UpdatePackage.Stage stage, ApplicationRelease selected,
+        bool candidates, CancellationToken token)
+    {
+        var settings = preferences.HttpProxy;
+        var proxy = HelperRequest.ProxyAddress(settings?.Address,
+            settings != null && (settings.UserName.Length > 0 || settings.ProtectedPassword.Length > 0));
+        return Task.Run(() => PendingHelper.PrepareAsync(stage, InstalledTag, selected, candidates, proxy, token), token);
+    }
+
+    private static Task<UpdatePackage.Stage> PrepareUpdateAsync(ApplicationRelease selected, bool candidates,
+        IProgress<AssetProgress> progress, CancellationToken token) =>
+        Task.Run(() => ReleaseDownloads.PrepareAsync(InstalledTag, selected, candidates, AppContext.BaseDirectory,
+            progress, token), token);
+
+    private void ShowRelease(Window owner, ApplicationRelease release) =>
+        CreateReleaseDialog(owner, release).ShowDialog();
+
+    private Window CreateReleaseDialog(Window owner, ApplicationRelease release)
     {
         var layout = new DockPanel { Margin = new Thickness(14) };
         var dialog = new Window { Owner = owner, Title = "Ketarin update", Content = layout,
@@ -161,6 +178,12 @@ public partial class MainWindow
         var actions = new WrapPanel();
         DockPanel.SetDock(actions, Dock.Bottom);
         layout.Children.Add(actions);
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        DockPanel.SetDock(status, Dock.Bottom);
+        layout.Children.Add(status);
+        var progress = new ProgressBar { Height = 14, Maximum = 1, Visibility = Visibility.Collapsed };
+        DockPanel.SetDock(progress, Dock.Bottom);
+        layout.Children.Add(progress);
         layout.Children.Add(new TextBox { IsReadOnly = true, Text = release.Notes, TextWrapping = TextWrapping.Wrap,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         void Add(string title, Action action)
@@ -174,7 +197,64 @@ public partial class MainWindow
             try { Process.Start(new ProcessStartInfo(release.Url) { UseShellExecute = true }); }
             catch (Exception) { MessageBox.Show(dialog, release.Url, "Open this address in a browser"); }
         }
-        Add("Download and install…", () =>
+        var install = new Button { Content = "Install update…", Padding = new Thickness(7, 4, 7, 4),
+            Margin = new Thickness(0, 10, 6, 0) };
+        actions.Children.Add(install);
+        var reason = InstallationUnavailable(owner);
+        install.IsEnabled = reason == null;
+        status.Text = reason ?? "Download and verify both releases before confirming installation.";
+        CancellationTokenSource? pending = null;
+        void Cancel()
+        {
+            pending?.Cancel();
+            install.IsEnabled = false;
+            status.Text = "Cancelling update preparation…";
+        }
+        dialog.Closing += (_, args) =>
+        {
+            if (pending == null || updateCoordinator.Closing) return;
+            args.Cancel = true;
+            Cancel();
+        };
+        install.Click += async (_, _) =>
+        {
+            if (pending != null) { Cancel(); return; }
+            if (InstallationUnavailable(owner) is { } unavailable) { status.Text = unavailable; return; }
+            if (!UpdateIdle()) { status.Text = "Wait for jobs to finish and close open editors first."; return; }
+            using var scope = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
+            pending = scope;
+            foreach (var button in actions.Children.OfType<Button>()) button.IsEnabled = button == install;
+            install.Content = "Cancel";
+            progress.Visibility = Visibility.Visible;
+            progress.IsIndeterminate = true;
+            status.Text = "Checking the installed release…";
+            var reporter = new Progress<AssetProgress>(value =>
+            {
+                if (pending != scope || scope.IsCancellationRequested || !dialog.IsVisible) return;
+                progress.IsIndeterminate = value.Total is not > 0;
+                if (value.Total is > 0) progress.Value = (double)value.Received / value.Total.Value;
+                status.Text = value.Phase ?? $"Downloading {value.Tag} · {value.Received / 1048576d:N1} MiB";
+            });
+            try
+            {
+                if (!await CoordinateUpdateAsync(dialog, release, reporter, scope.Token))
+                    status.Text = scope.IsCancellationRequested ? "Update cancelled." : "Update postponed. No files replaced.";
+            }
+            catch (Exception)
+            {
+                status.Text = "Could not prepare a verified update. Use View release for manual installation.";
+                if (!dialog.IsVisible && IsVisible) MessageBox.Show(this, status.Text, "Ketarin update");
+            }
+            finally
+            {
+                pending = null;
+                progress.Visibility = Visibility.Collapsed;
+                install.Content = "Install update…";
+                foreach (var button in actions.Children.OfType<Button>()) button.IsEnabled = true;
+                install.IsEnabled = InstallationUnavailable(owner) == null;
+            }
+        };
+        if (reason != null) Add("Download and install…", () =>
         {
             if (MessageBox.Show(dialog, "Installation is manual. Open the official release, download the Windows x64 ZIP and verify SHA256SUMS.txt. Extract to a new folder and back up portable data before switching versions.",
                 "Open GitHub releases?", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes) View();
@@ -182,6 +262,6 @@ public partial class MainWindow
         Add("Remind me later", () => { UpdateBar.Visibility = Visibility.Collapsed; dialog.Close(); });
         Add("Skip this version", () => { preferences.SkippedUpdate = release.Tag; SavePreferences(); RefreshUpdateBar(); dialog.Close(); });
         Add("View release", View);
-        dialog.ShowDialog();
+        return dialog;
     }
 }

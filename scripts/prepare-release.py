@@ -27,7 +27,7 @@ def prepare(output):
     with ZipFile(binary) as archive:
         if archive.testzip() is not None:
             raise ValueError("Binary ZIP is corrupt.")
-        for project in ("Ketarin.Cli", "Ketarin.Desktop"):
+        for project in ("Ketarin.Cli", "Ketarin.Desktop", "Ketarin.Updater"):
             manifest = json.loads(archive.read(f"{project}.deps.json"))
             if f"{project}/{version}" not in manifest["libraries"]:
                 raise ValueError(f"Binary ZIP version does not match source: {project}")

@@ -40,7 +40,7 @@ public partial class MainWindow
 
     private async Task ScheduleTickAsync()
     {
-        if (scheduledRun || editingSettings || nextSchedule is not { } next || DateTimeOffset.Now < next) return;
+        if (UiOwner.updateCoordinator.Closing || scheduledRun || editingSettings || nextSchedule is not { } next || DateTimeOffset.Now < next) return;
         var schedule = preferences.Schedule;
         if (!schedule.Enabled) { nextSchedule = null; return; }
         // Wait for a manual operation/editor rather than cancelling work or running against unsaved changes.

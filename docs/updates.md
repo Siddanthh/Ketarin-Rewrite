@@ -38,3 +38,13 @@ During an active check or download batch, right-click selected pending jobs and 
 Prioritizing retains each job's current operation. It does not add jobs to the batch, interrupt active work, change saved order, or reorder dependency-controlled installs. Exclusive downloads still run alone, and deferred retries still wait until normal jobs complete.
 
 In Settings > General, **Verify integrity of downloaded files** defaults to on and controls automatic comparisons against saved local hashes. Turning it off can miss same-size changes, but does not disable configured or source-provided checksum validation, retention protection or hashing newly downloaded packages. **Prevent overwriting unrecognized files** also defaults to on. Turning it off allows replacing an unrecognized existing output at the configured destination; known files belonging to other jobs, reparse points and destination conflicts remain protected. Both are available globally or as profile overrides.
+
+## Updating Ketarin itself
+
+Use Settings → Updates to check for a release. Save your settings and close editors before using the status-bar notification. The selected channel controls eligibility. Preparation is cancellable and installation requires confirmation. Finish active jobs and close other instances first. Keep a backup of portable data.
+
+The updater supports official Windows x64 releases after RC88 with matching application inventories. Both official ZIPs and their SHA256SUMS.txt files must still be available. The installed Ketarin.package and every listed file must match the verified original. A downloaded ZIP cannot substitute for a missing installed manifest. The updater uses the system proxy or an unauthenticated custom proxy. Limits are 64 KiB per checksum manifest, 256 MiB per ZIP and 512 MiB expanded per package. Allow additional space for staging and backups.
+
+Use **View release** for RC88 or older, unknown builds, different inventories, modified files, authenticated custom proxies or insufficient permissions. Verify the official ZIP and extract to a fresh directory. SHA-256 detects corruption but cannot authenticate a compromised release source.
+
+The helper waits for the original process to exit and backs up changed application files before replacement. It attempts rollback if startup fails. If interrupted, keep the pending marker and temporary backups. Retrying with the same pair of releases can offer recovery when the journal, identities and old or new file hashes still match. If Ketarin cannot launch or recovery cannot verify the files, use a fresh manual installation and preserve the old directory for data recovery.

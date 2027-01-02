@@ -229,7 +229,7 @@ public partial class MainWindow
 
     private async Task RunAllProfilesAsync(bool checkOnly)
     {
-        if (profileQueueActive || HasRunningProfiles || operation is not null) return;
+        if (UiOwner.updateCoordinator.Closing || profileQueueActive || HasRunningProfiles || operation is not null) return;
         var queue = ProfileCards.Items.OfType<Profile>().ToArray();
         if (queue.Any(p => p.IsSelected)) queue = queue.Where(p => p.IsSelected).ToArray();
         if (queue.Length == 0) return;

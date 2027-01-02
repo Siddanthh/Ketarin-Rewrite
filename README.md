@@ -22,7 +22,9 @@ Open **Settings → Updates** to change the daily background check, choose weekl
 
 Click the status bar notification for release notes. **Remind me later** hides it until the next check or launch. **Skip this version** suppresses that release during automatic checks. **Check now** also shows skipped updates.
 
-Installation is manual. **Download and install** asks before opening the official release page. Verify the Windows x64 ZIP against SHA256SUMS.txt, extract into a new directory, finish active jobs and back up portable settings and databases before switching. The checksum detects corruption but cannot authenticate a compromised release source. Ketarin does not replace files or execute downloaded code.
+**RC88 and earlier, unknown versions and installations without a verified per-file manifest require manual installation.** Use **View release**, verify the Windows x64 ZIP against SHA256SUMS.txt and extract into a new folder. Finish active jobs and back up portable settings and databases before switching.
+
+For supported later Windows x64 releases, save and close Settings and job editors, then click the update notification and **Install update…**. Preparation downloads both official release ZIPs, checks SHA-256 and verifies installed application files. You can cancel preparation. Confirm separately to close Ketarin, update and restart. See [application update requirements and recovery](docs/updates.md#updating-ketarin-itself).
 
 ## Features
 

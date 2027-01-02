@@ -17,7 +17,7 @@ public partial class MainWindow
 {
     private async Task RunAsync(Func<CancellationToken, Task<string>> work)
     {
-        if (operation is not null)
+        if (UiOwner.updateCoordinator.Closing || operation is not null)
             return;
         RefreshPendingContext();
         sessionHasRun = true;

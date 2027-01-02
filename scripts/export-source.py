@@ -13,9 +13,10 @@ def include(folder, extensions):
     for path in folder.rglob("*"):
         if path.is_file() and path.suffix.lower() in extensions and not EXCLUDE.intersection(path.relative_to(folder).parts):
             files.append(path)
-for project in ("Ketarin.Core", "Ketarin.Cli", "Ketarin.Desktop"):
+files.append(ROOT / "Ketarin.Core/PackageFiles.txt")
+for project in ("Ketarin.Core", "Ketarin.Cli", "Ketarin.Desktop", "Ketarin.Updater"):
     include(ROOT / project, {".cs", ".csproj", ".xaml", ".svg", ".ico"})
-for test in ("browser-core", "desktop-backup", "regex-suggestion", "transfer-core"):
+for test in ("app-updates", "browser-core", "desktop-backup", "regex-suggestion", "transfer-core"):
     include(ROOT / "tests" / test, {".cs", ".csproj"})
 files.extend((ROOT / "tests").glob("*_smoke.py"))
 include(ROOT / "scripts", {".ps1", ".py"})

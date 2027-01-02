@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="PackageFiles.txt" LogicalName="Ketarin.PackageFiles" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <InternalsVisibleTo Include="Ketarin.Cli" />
     <InternalsVisibleTo Include="Ketarin.Desktop" />

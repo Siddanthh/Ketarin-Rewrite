@@ -55,7 +55,7 @@ public partial class MainWindow
 
     private async Task LoadLiveCustomColumnsAsync(JobRow row)
     {
-        if (liveColumnScope is not { } scope || loadedLiveColumns.Contains(row) || !loadingLiveColumns.Add(row))
+        if (UiOwner.updateCoordinator.Closing || liveColumnScope is not { } scope || loadedLiveColumns.Contains(row) || !loadingLiveColumns.Add(row))
             return;
         var token = scope.Token;
         try
