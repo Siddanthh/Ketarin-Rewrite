@@ -1,7 +1,6 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Xml.Linq;
 using Microsoft.Win32;
 
 namespace Ketarin.Desktop;
@@ -15,9 +14,7 @@ public partial class JobEditor
         try
         {
             UpdateFields();
-            var context = CreatePreviewJob(new XElement(Job));
-            if (editorWorkspace?.Element("DriveMappings") is { } mappings)
-                context.Parent!.Add(new XElement(mappings));
+            var context = CreateSetupPreviewJob();
             var programText = program.Text;
             var path = await Task.Run(() => SilentInstallerDetection.ResolvePathAsync(context, programText, CancellationToken.None));
             if (!owner.IsVisible) return;

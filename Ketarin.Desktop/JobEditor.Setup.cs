@@ -291,6 +291,15 @@ public partial class JobEditor
         RefreshSetup(index);
     }
 
+    private XElement CreateSetupPreviewJob()
+    {
+        var preview = CreatePreviewJob(new XElement(Job));
+        // PreviousLocation and retained package paths resolve through the workspace.
+        if (editorWorkspace?.Element("DriveMappings") is { } mappings)
+            preview.Parent!.Add(new XElement(mappings));
+        return preview;
+    }
+
     private void RunSelectedSetupStep(object sender, RoutedEventArgs e)
     {
         var indices = SelectedSetupIndices();
@@ -300,7 +309,7 @@ public partial class JobEditor
         var disabledNotice = selectedDisabled > 0 ? $" This includes {selectedDisabled} manually selected disabled instruction(s)." : "";
         if (MessageBox.Show(this, $"Run only the {indices.Length} selected setup instruction(s) in list order using the saved package? This performs actual file or system changes. Other steps will not run.{disabledNotice}", title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         UpdateFields();
-        var preview = CreatePreviewJob(new XElement(Job));
+        var preview = CreateSetupPreviewJob();
         SelectSetupPreviewSteps(preview, indices);
         using var cancellation = new CancellationTokenSource();
         var output = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };

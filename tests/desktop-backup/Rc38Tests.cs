@@ -92,6 +92,8 @@ internal static class Rc38Tests
                 new XAttribute(instructionType, "CopyFileInstruction"), new XElement("Description", $"step {i}"),
                 new XElement("Source", "{file}"), new XElement("Target", Path.Combine(folder, $"copy{i}.txt")),
                 i == 2 ? new XElement("Enabled", false) : null))));
+        var setupMappings = XElement.Parse("""<DriveMappings><Map From="Q" To="R" /></DriveMappings>""");
+        _ = new XDocument(new XElement("Jobs", setupJob, setupMappings));
         var setupEditor = (JobEditor)Activator.CreateInstance(editorType, Instance, null, [setupJob, false, null], null)!;
         try
         {
@@ -120,7 +122,13 @@ internal static class Rc38Tests
             if (!run.IsEnabled || !Equals(run.Header, "Run selected steps...") ||
                 list.ContextMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "Selection") && item.IsEnabled))
                 throw new Exception("Multi-step context menu state is incorrect.");
-            var preview = new XElement(setupJob);
+            var preview = (XElement)editorType.GetMethod("CreateSetupPreviewJob", Instance)!.Invoke(setupEditor, null)!;
+            var mapPath = Assembly.Load("Ketarin.Core").GetType("DriveMappings")!.GetMethod("Apply", Static)!;
+            const string saved = @"Q:\Old packages\工具.exe";
+            if (!Equals(mapPath.Invoke(null, [preview, saved]), mapPath.Invoke(null, [setupJob, saved])) ||
+                ReferenceEquals(preview.Parent!.Element("DriveMappings"), setupMappings) ||
+                !ReferenceEquals(setupJob.Parent!.Element("DriveMappings"), setupMappings))
+                throw new Exception("Selected setup did not preserve an independent copy of workspace drive mappings.");
             editorType.GetMethod("SelectSetupPreviewSteps", Static)!.Invoke(null, [preview, indices]);
             var selected = preview.Element("SetupInstructions")!.Elements().ToArray();
             if (!selected.Select(step => (string?)step.Element("Description")).SequenceEqual(new[] { "step 0", "step 2" })
