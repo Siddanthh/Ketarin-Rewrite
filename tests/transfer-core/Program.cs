@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+if (args is ["--artifact-picker"]) { await ArtifactPickerTests.Run(); return; }
 if (args is ["--maintenance"]) { WorkspaceArchitectureTests.VerifyDatabaseMaintenance(); return; }
 if (args is ["--retention-target"]) { await WorkspaceArchitectureTests.VerifyRetentionTarget(); return; }
 if (args is ["--parallel-limits"]) { await CrossOperationPriorityTests.RunAsync(); return; }
@@ -295,6 +296,7 @@ if (OperatingSystem.IsWindows()) WorkspaceArchitectureTests.VerifyDatabaseMainte
 await WorkspaceArchitectureTests.VerifyRetentionTarget();
 await VariableEncodingTests.Run();
 await GitHubRepositorySourceTests.Run();
+await ArtifactPickerTests.Run();
 await MegaMetadataTests.Run();
 await GitHubReleaseChannelTests.Run();
 await MigrationFixTests.Run();

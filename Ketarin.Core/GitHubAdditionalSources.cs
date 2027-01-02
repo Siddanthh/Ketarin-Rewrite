@@ -306,9 +306,7 @@ internal static partial class GitHubAdditionalSources
                 var (document, hasNext) = await ReadPageAsync(client, $"{listing}?per_page=100&page={page}", token);
                 using (document)
                     names.AddRange(ReadItems(document, "artifacts").EnumerateArray()
-                        .Where(item => item.ValueKind == JsonValueKind.Object && item.TryGetProperty("expired", out var expiry)
-                            && expiry.ValueKind == JsonValueKind.False)
-                        .Select(item => Text(item, "name")).OfType<string>());
+                        .Select(item => ReadAvailableArtifact(item)?.Name).OfType<string>());
                 if (!hasNext)
                     break;
             }
@@ -392,6 +390,18 @@ internal static partial class GitHubAdditionalSources
         throw new InvalidDataException("GitHub returned too many workflow pages to verify the workflow name.");
     }
 
+    // The picker must not offer an artifact the update check cannot use.
+    private static (string Name, long Id, DateTimeOffset Created, long Size)? ReadAvailableArtifact(JsonElement item)
+    {
+        if (Text(item, "name") is not { } name || !BatchDownload.IsSafeFileName(name + ".zip")
+            || !item.TryGetProperty("expired", out var expired) || expired.ValueKind != JsonValueKind.False
+            || !TryPositiveNumber(item, "id", out var id)
+            || !TryPositiveNumber(item, "size_in_bytes", out var size)
+            || !DateTimeOffset.TryParse(Text(item, "created_at"), out var created))
+            return null;
+        return (name, id, created, size);
+    }
+
     private static async Task<GitHubReleaseSource.Asset?> ReadArtifactsAsync(HttpClient client, string listing,
         string endpoint, string fileName, string? branch, CancellationToken token)
     {
@@ -406,18 +416,15 @@ internal static partial class GitHubAdditionalSources
             using (document)
             foreach (var item in ReadItems(document, "artifacts").EnumerateArray())
             {
-                if (Text(item, "name") is not { } actualName || !BatchDownload.IsSafeFileName(actualName + ".zip")
-                    || (wildcard is null ? actualName != name : !wildcard.IsMatch(actualName)) || !item.TryGetProperty("expired", out var expired) || expired.ValueKind != JsonValueKind.False
-                    || !TryPositiveNumber(item, "id", out var id)
-                    || !DateTimeOffset.TryParse(Text(item, "created_at"), out var created))
+                if (ReadAvailableArtifact(item) is not { } artifact) continue;
+                var (actualName, id, created, size) = artifact;
+                if (wildcard is null ? actualName != name : !wildcard.IsMatch(actualName))
                     continue;
                 if (!string.IsNullOrEmpty(branch)
                     && (!item.TryGetProperty("workflow_run", out var run) || Text(run, "head_branch") != branch))
                     continue;
                 if (newest is not null && (created < newest.Modified || created == newest.Modified
                     && id <= long.Parse(newest.Tag, System.Globalization.CultureInfo.InvariantCulture)))
-                    continue;
-                if (!TryPositiveNumber(item, "size_in_bytes", out var size))
                     continue;
                 var digest = Text(item, "digest");
                 var sha256 = digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true
