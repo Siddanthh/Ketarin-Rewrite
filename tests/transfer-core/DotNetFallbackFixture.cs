@@ -94,6 +94,29 @@ internal static class DotNetFallbackFixture
             catch (HttpRequestException) when (requests.Count == 1) { continue; }
             throw new Exception("Retried an ineligible .NET URL.");
         }
+        foreach (var path in new[] { Feed, Package })
+        {
+            var calls = 0;
+            var result = await DotNetReleaseSource.WithFallbackAsync(new Uri(Primary + path), address =>
+            {
+                calls++;
+                if (address.Host == primary.Host) throw new HttpRequestException(HttpRequestError.SecureConnectionError);
+                return Task.FromResult(address);
+            }, default, logs.Add);
+            if (calls != 2 || result.AbsoluteUri != Alternate + path || !logs.Last().Contains("TLS"))
+                throw new Exception("TLS failure did not switch to the approved HTTPS host.");
+        }
+        int attempts = 0;
+        try
+        {
+            await DotNetReleaseSource.WithFallbackAsync<Uri>(primary, _ =>
+            {
+                attempts++;
+                throw new HttpRequestException(HttpRequestError.SecureConnectionError);
+            }, default, logs.Add);
+            throw new Exception("Ignored a second TLS failure.");
+        }
+        catch (HttpRequestException) when (attempts == 2) { }
         using var stop = new CancellationTokenSource();
         try
         {

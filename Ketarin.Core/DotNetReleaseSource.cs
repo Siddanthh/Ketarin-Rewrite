@@ -21,12 +21,14 @@ internal static class DotNetReleaseSource
     {
         try { return await send(url); }
         catch (Exception error) when (!token.IsCancellationRequested && MirrorSources.NetworkFailure(error)
-            && error is not HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError }
             && (error is not HttpRequestException { StatusCode: { } status } || (int)status is 408 or >= 500)
             && AlternateUrl(url) is { } fallback)
         {
             token.ThrowIfCancellationRequested();
-            log?.Invoke($"Microsoft .NET request to {Primary} failed. Trying {Alternate}.");
+            // Start a separate HTTPS request with normal certificate checks on the alternate host.
+            var reason = error is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError }
+                ? "TLS connection" : "request";
+            log?.Invoke($"Microsoft .NET {reason} to {Primary} failed. Trying {Alternate}.");
             return await send(fallback);
         }
     }
