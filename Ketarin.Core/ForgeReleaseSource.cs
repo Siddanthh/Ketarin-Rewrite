@@ -91,6 +91,12 @@ internal static class ForgeReleaseSource
         var tag = ReadString(root, "tag_name");
         if (string.IsNullOrWhiteSpace(tag))
             throw new InvalidDataException("The release server returned no release tag.");
+        // ApiUri encodes a pin as one path segment, including any embedded slash.
+        // Check before populating the picker or caching a response for the wrong tag.
+        var latest = kind == GitLab ? "/releases/permalink/latest" : "/releases/latest";
+        if (!api.AbsolutePath.EndsWith(latest, StringComparison.Ordinal)
+            && Uri.UnescapeDataString(api.Segments[^1]) != tag)
+            throw new InvalidDataException("The server returned a release with a different tag than the saved selection.");
         var assets = new List<Asset>();
         if (root.TryGetProperty("assets", out var listing))
         {

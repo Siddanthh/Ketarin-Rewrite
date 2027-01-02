@@ -74,6 +74,40 @@ internal static class NativeSourceVariableTests
         }
         foreach (var kind in new[] { ForgeReleaseSource.GitLab, ForgeReleaseSource.Forgejo })
         {
+            const string project = "https://forge-fixture.example/owner/pinned";
+            const string pinned = "nightly/build+1";
+            var apiForPicker = ForgeReleaseSource.ApiUri(kind, project, pinned);
+            var pinnedSource = Source(kind, ("Repository", project), ("Tag", pinned), ("Asset", "tool-*.zip"));
+            var pinnedJob = Job(pinnedSource);
+            try
+            {
+                await ForgeReleaseSource.ListAsync(client, kind, apiForPicker, default);
+                throw new Exception($"{kind} picker offered assets from the wrong tag.");
+            }
+            catch (InvalidDataException error) when (error.Message.Contains("different tag")) { }
+            try
+            {
+                await new JobVariables(client, pinnedJob).ResolveDownloadAsync(default);
+                throw new Exception($"{kind} update accepted the wrong tag.");
+            }
+            catch (InvalidDataException error) when (error.Message.Contains("different tag")) { }
+            fixture.ResponseTag = pinned;
+            try
+            {
+                var retry = await ForgeReleaseSource.ListAsync(client, kind, apiForPicker, default);
+                var resolvedUrl = await new JobVariables(client, pinnedJob).ResolveDownloadAsync(default);
+                if (retry.Tag != pinned || retry.Assets.Single().Download != resolvedUrl)
+                    throw new Exception($"{kind} cached a mismatched response or disagreed with the picker.");
+            }
+            finally { fixture.ResponseTag = "v17"; }
+            var latest = await ForgeReleaseSource.ListAsync(client, kind, ForgeReleaseSource.ApiUri(kind, project, null), default);
+            if (latest.Tag != "v17") throw new Exception("Automatic latest release was treated as a pin.");
+            try
+            {
+                await ForgeReleaseSource.ListAsync(client, kind, ForgeReleaseSource.ApiUri(kind, project, "latest"), default);
+                throw new Exception("An explicit tag named latest was treated as automatic.");
+            }
+            catch (InvalidDataException error) when (error.Message.Contains("different tag")) { }
             var forge = Source(kind, ("Repository", "https://forge-fixture.example/owner/{arch}"), ("Tag", "{tag}"), ("Asset", "tool-{version}-{arch}.zip"));
             NativeSourceTemplates.Validate(forge);
             var url = await new JobVariables(client, Job(forge)).ResolveDownloadAsync(default);
@@ -121,6 +155,7 @@ internal static class NativeSourceVariableTests
 
     private sealed class Fixture : HttpMessageHandler
     {
+        internal string ResponseTag { get; set; } = "v17";
         internal List<string> Auth { get; } = [];
         internal List<Uri> Requests { get; } = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -136,6 +171,7 @@ internal static class NativeSourceVariableTests
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
                 const string asset = "{\"name\":\"tool-v17-x64.zip\",\"url\":\"https://forge-fixture.example/download/tool-v17-x64.zip\",\"browser_download_url\":\"https://forge-fixture.example/download/tool-v17-x64.zip\"}";
                 data = uri.AbsolutePath.StartsWith("/api/v4/") ? "{\"tag_name\":\"v17\",\"assets\":{\"links\":[" + asset + "]}}" : "{\"tag_name\":\"v17\",\"assets\":[" + asset + "]}";
+                data = data.Replace("\"v17\"", System.Text.Json.JsonSerializer.Serialize(ResponseTag));
             }
             else if (uri.AbsolutePath.Contains("/97.0/releases.json"))
                 data = "{\"latest-sdk\":\"97.0.1\",\"releases\":[{\"sdk\":{\"version\":\"97.0.1\",\"files\":[{\"name\":\"dotnet-sdk-win-x64.zip\",\"rid\":\"win-x64\",\"url\":\"https://dotnet-fixture.example/sdk.zip\",\"hash\":\"" + new string('a', 128) + "\"}]}}]}";
