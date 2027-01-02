@@ -186,9 +186,16 @@
         </primitives:Thumb>
         </DockPanel>
         <Grid>
-        <DockPanel x:Name="Dashboard" Margin="26,22">
+        <DockPanel x:Name="Dashboard" Background="Transparent" Margin="26,22">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-                <TextBlock Text="Profiles" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                <DockPanel Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Label Content="Sort by" Target="{Binding ElementName=ProfileSort}"/>
+                        <ComboBox x:Name="ProfileSort" Width="164" SelectionChanged="ChangeProfileSort"
+                                  ToolTip="Batch runs follow this order. Choose Custom to drag profiles into position."/>
+                    </StackPanel>
+                    <TextBlock Text="Profiles" FontSize="28" FontWeight="SemiBold"/>
+                </DockPanel>
                 <WrapPanel>
                     <Button Content="Add profiles" Click="AddProfiles" Style="{StaticResource PrimaryButton}"
                             IsEnabled="{Binding IsEnabled, ElementName=JobActions}"/>
@@ -196,6 +203,7 @@
                     <Button Content="Migrate legacy database" Click="MigrateLegacyDatabase" IsEnabled="{Binding IsEnabled, ElementName=JobActions}"/>
                     <Button x:Name="CancelDashboardButton" Content="Cancel all runs" Click="CancelDashboardRuns" Visibility="Collapsed"/>
                 </WrapPanel>
+                <TextBlock x:Name="BatchSummary" Visibility="Collapsed" Margin="0,8,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="ProfileQueueStatus" Visibility="Collapsed" Margin="0,8,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="NoProfiles" Text="Add a Ketarin database or XML backup to get started."
                            Foreground="{DynamicResource Muted}" Margin="0,14,0,0"/>
@@ -214,7 +222,8 @@
                 <ItemsControl x:Name="ProfileCards">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+                            <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
+                                    ContextMenuOpening="ProfileMenuOpening" AllowDrop="True" DragOver="ProfileDragOver" Drop="DropProfile">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -223,10 +232,11 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.ColumnSpan="4" Style="{StaticResource ProfileRowButton}" Click="OpenProfileRow"
-                                            ToolTip="Click to open. Ctrl+click to select or deselect for a batch."
+                                            ToolTip="Profile details" ToolTipOpening="ProfileDetails"
+                                            PreviewMouseLeftButtonDown="StartProfileDrag" PreviewMouseMove="MoveProfile"
                                             Tag="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}"/>
                                     <StackPanel Margin="8,9,12,9" VerticalAlignment="Center" IsHitTestVisible="False">
-                                        <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"
+                                        <TextBlock Text="{Binding Caption}" FontSize="16" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
                                         <TextBlock Text="{Binding LatestRun}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Muted}"/>

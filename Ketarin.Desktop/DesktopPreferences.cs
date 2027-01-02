@@ -11,6 +11,10 @@ internal sealed class DesktopPreferences
     public DateTimeOffset? LastUpdateCheck { get; set; }
     public string? SkippedUpdate { get; set; }
     public ApplicationRelease? LatestRelease { get; set; }
+    public string ProfileOrder { get; set; } = "Name";
+    public string[] CustomProfileOrder { get; set; } = [];
+    public string[] HiddenProfiles { get; set; } = [];
+    public Dictionary<string, int> ProfileCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string[] Profiles { get; set; } = [];
     public SchedulePreferences Schedule { get; set; } = new();
     public bool ShareParallelLimits { get; set; }
@@ -120,6 +124,9 @@ internal sealed class DesktopPreferences
             if (File.Exists(Location) && JsonSerializer.Deserialize<DesktopPreferences>(File.ReadAllText(Location)) is { } settings)
             {
                 settings.Profiles ??= [];
+                settings.CustomProfileOrder ??= [];
+                settings.HiddenProfiles ??= [];
+                settings.ProfileCounts = Index(settings.ProfileCounts);
                 settings.Schedule ??= new();
                 settings.DialogPositions ??= new();
                 settings.DialogSizes ??= new();
@@ -171,7 +178,7 @@ internal sealed class DesktopPreferences
 }
 
 internal sealed record ProfileSort(string Column, bool Descending);
-internal sealed record ProfileRun(DateTimeOffset Time, int Failures, int? UpdatesAvailable = null, TimeSpan? Duration = null)
+internal sealed record ProfileRun(DateTimeOffset Time, int Failures, int? UpdatesAvailable = null, TimeSpan? Duration = null, bool? CheckOnly = null)
 {
     public static string FormatDuration(TimeSpan elapsed) => elapsed.TotalHours >= 1
         ? $"{(long)elapsed.TotalHours}h {elapsed.Minutes:00}m {elapsed.Seconds:00}s"

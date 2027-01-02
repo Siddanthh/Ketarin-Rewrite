@@ -54,8 +54,18 @@ public partial class MainWindow
     {
         public string Path { get; } = path;
         public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
+        public ProfileRun? LastRun => run;
+        public int? JobCount { get; private set; }
+        public string Caption => JobCount is { } count ? $"{Name} ({count})" : Name;
+        public void SetCount(int? value)
+        {
+            if (value == JobCount) return;
+            JobCount = value;
+            PropertyChanged?.Invoke(this, new(nameof(Caption)));
+        }
         public string LatestRun => run is null ? "No runs recorded"
-            : (run.UpdatesAvailable is { } count
+            : (run.CheckOnly switch { true => "Checked · ", false => "Updated · ", _ => "" })
+              + (run.UpdatesAvailable is { } count
                 ? $"{run.Time.LocalDateTime:g} · {count} {(count == 1 ? "update" : "updates")} available · {run.Failures} failed"
                 : $"{run.Time.LocalDateTime:g} · {run.Failures} failed")
               + (run.Duration is { } elapsed ? $" · {ProfileRun.FormatDuration(elapsed)}" : "");
@@ -115,12 +125,13 @@ public partial class MainWindow
             var previous = preferences.Runs.GetValueOrDefault(path);
             if (!profileRows.TryGetValue(path, out var profile))
                 profileRows.Add(path, profile = new Profile(path, previous));
+            profile.SetCount(preferences.ProfileCounts.TryGetValue(path, out var count) ? count : null);
             return profile;
-        }).OrderBy(profile => profile.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(profile => profile.Path, StringComparer.OrdinalIgnoreCase).ToArray();
-        ProfileCards.ItemsSource = profiles;
+        });
+        var sorted = OrderedProfiles(profiles);
+        ProfileCards.ItemsSource = sorted;
         UpdateProfileQueueButtons();
-        NoProfiles.Visibility = profiles.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoProfiles.Visibility = sorted.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal void ShowDashboard()
@@ -234,12 +245,14 @@ public partial class MainWindow
         var queue = ProfileCards.Items.OfType<Profile>().ToArray();
         if (queue.Any(p => p.IsSelected)) queue = queue.Where(p => p.IsSelected).ToArray();
         if (queue.Length == 0) return;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var results = new List<ProfileRun>();
+        if (queue.Length > 1) BatchSummary.Visibility = Visibility.Collapsed;
         ProfileQueueStatus.Visibility = Visibility.Visible;
         profileQueueActive = true;
         stopProfileQueue = false;
         var skipped = 0;
         var attempted = 0;
-        var errors = 0;
         UpdateDashboardCancellation();
         try
         {
@@ -256,11 +269,19 @@ public partial class MainWindow
                 }
                 attempted++;
                 ProfileQueueStatus.Text = $"{(checkOnly ? "Checking" : "Updating")} profile {attempted + skipped} of {queue.Length} · {profile.Name}";
+                var before = profile.LastRun;
                 await RunDashboardProfileAsync(profile, checkOnly);
-                if (profile.HasErrors) errors++;
+                if (profile.LastRun is { } result && !ReferenceEquals(before, result)) results.Add(result);
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             }
-            ProfileQueueStatus.Text = $"{(stopProfileQueue ? "Canceled" : "Finished")} · {attempted} started · {skipped} skipped · {errors} with errors";
+            if (queue.Length > 1)
+            {
+                ProfileQueueStatus.Visibility = Visibility.Collapsed;
+                BatchSummary.Text = FormatBatchSummary(results, checkOnly, stopProfileQueue, queue.Length - results.Count,
+                    System.Diagnostics.Stopwatch.GetElapsedTime(started));
+                BatchSummary.Visibility = Visibility.Visible;
+            }
+            else ProfileQueueStatus.Text = stopProfileQueue ? "Canceled" : results.Count == 1 ? "Finished" : "No completed run";
         }
         finally
         {
@@ -382,6 +403,10 @@ public partial class MainWindow
             return;
         }
         UpdateProfileQueueButtons();
+        var becameIdle = !ProfileSort.IsEnabled && !HasRunningProfiles;
+        ProfileSort.IsEnabled = !HasRunningProfiles;
+        if (becameIdle && Dashboard.IsVisible && preferences.ProfileOrder is not ("Name" or "Custom"))
+            RefreshProfiles();
         CancelDashboardButton.Visibility =
             HasRunningProfiles ? Visibility.Visible : Visibility.Collapsed;
         UpdateTrayActivity();
@@ -447,7 +472,7 @@ public partial class MainWindow
         WriteLog($"Elapsed time: {ProfileRun.FormatDuration(elapsed)}.");
         if (!fullProfile) return;
         if (ActiveProfileRow is not { } profile) return;
-        var result = SnapshotProfileRun(failures) with { Duration = elapsed };
+        var result = SnapshotProfileRun(failures) with { Duration = elapsed, CheckOnly = profile.IsChecking };
         var owner = dashboardHost ?? this;
         owner.preferences.Runs[profile.Path] = result;
         profile.SetRun(result);

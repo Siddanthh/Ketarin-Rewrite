@@ -83,6 +83,8 @@ public partial class MainWindow
 
     private void RegisterImportedProfile(XDocument document, string path)
     {
+        preferences.HiddenProfiles = preferences.HiddenProfiles.Except([path], StringComparer.OrdinalIgnoreCase).ToArray();
+        preferences.ProfileCounts[path] = document.Root!.Elements("ApplicationJob").Count();
         if (profilePaths.Add(path) && HasAutomaticHooks(document))
             ReviewImportedHooks(path);
     }
@@ -342,6 +344,7 @@ public partial class MainWindow
             if (backupPath is null && HasAutomaticHooks(backup))
                 ReviewImportedHooks(savedPath);
             backupPath = savedPath;
+            preferences.ProfileCounts[backupPath] = JobElements.Length;
             profilePaths.Add(backupPath);
             SavePreferences();
             RefreshProfiles();

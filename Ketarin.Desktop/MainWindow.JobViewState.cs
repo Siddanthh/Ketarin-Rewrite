@@ -268,6 +268,12 @@ public partial class MainWindow
                 countedStatuses[row] = bucket;
                 AdjustStatusCounts(bucket, 1);
             }
+            if (backupPath is { } path)
+            {
+                var count = countedStatuses.Count;
+                preferences.ProfileCounts[path] = count;
+                UiOwner.profileRows.GetValueOrDefault(path)?.SetCount(count);
+            }
         }
         else
         {

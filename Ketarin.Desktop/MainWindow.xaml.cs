@@ -43,6 +43,10 @@ public partial class MainWindow : Window
         if (dashboardHost is not null)
             return;
         PreviewMouseDown += ProfileNavigationMouseDown;
+        PreviewMouseDown += ClearOnDashboardBackground;
+        PreviewKeyDown += DashboardEscape;
+        ProfileSort.ItemsSource = ProfileSortOptions;
+        ProfileSort.SelectedItem = ProfileSortOptions.Contains(preferences.ProfileOrder) ? preferences.ProfileOrder : "Name";
         GitHubReleaseSource.Tokens = () => ApiKeys("GitHub");
         ForgeReleaseSource.Tokens = ApiKeys;
         SourceInitialized += RestoreWindowPlacement;
@@ -62,7 +66,7 @@ public partial class MainWindow : Window
         TryAction(() =>
         {
             foreach (var path in Directory.EnumerateFiles(App.GetDatabaseDirectory(), "*.db"))
-                if (!profilePaths.Contains(path) && IsDiscoverableProfile(path))
+                if (!profilePaths.Contains(path) && !preferences.HiddenProfiles.Contains(path, StringComparer.OrdinalIgnoreCase) && IsDiscoverableProfile(path))
                     profilePaths.Add(Path.GetFullPath(path));
             SharedVariables.Attach(backup, SharedVariables.Read());
             WorkspaceDefaults.Attach(backup, GlobalSettings());

@@ -2047,12 +2047,20 @@ internal static class Program
             }
             ClickQueue("CheckAllProfilesButton");
             FinishQueue();
+            var summary = Control<TextBlock>(window, "BatchSummary");
+            if (summary.Visibility != Visibility.Visible || !summary.Text.StartsWith("2 profiles checked · ")
+                || !summary.Text.Contains(" · 0 failed · ") || !summary.Text.EndsWith("s")
+                || !Equals(profileType.GetProperty("Caption")!.GetValue(profiles[queueA]), "queue-a (2)")
+                || !((string)profileType.GetProperty("LatestRun")!.GetValue(profiles[queueA])!).StartsWith("Checked · "))
+                throw new Exception("Profile counts, operation or completed batch totals were incorrect: " + summary.Text);
             if (!starts.SequenceEqual(new[] { queueA, queueB }) || File.Exists(Path.Combine(folder, "queue-a.bin"))
                 || File.Exists(Path.Combine(folder, "queue-b.bin"))) throw new Exception("Dashboard Check all changed files or order.");
             starts.Clear();
             ClickQueue("UpdateAllProfilesButton");
             ClickQueue("CancelDashboardButton");
             FinishQueue();
+            if (!summary.Text.StartsWith("Canceled · ") || !summary.Text.Contains("incomplete"))
+                throw new Exception("Canceled batch showed stale results: " + summary.Text);
             if (!starts.SequenceEqual(new[] { queueA })) throw new Exception("Cancel all did not stop queued profiles.");
             starts.Clear();
             ClickQueue("UpdateAllProfilesButton");
@@ -2061,6 +2069,7 @@ internal static class Program
                 new[] { "queue-a", "queue-b" }.Any(name => File.ReadAllText(Path.Combine(folder, name + ".bin")) != "package"
                     || File.Exists(Path.Combine(folder, name + "-unused.bin"))))
                 throw new Exception("Dashboard Update all lost profile order or ignored disabled jobs.");
+            if (!summary.Text.StartsWith("2 profiles updated · ")) throw new Exception("Update summary missing.");
             var queueC = Make("queue-c");
             Invoke(window, "RefreshProfiles");
             Invoke(window, "ToggleProfileSelection", profiles[queueC]!);
@@ -2075,7 +2084,21 @@ internal static class Program
             if (!starts.SequenceEqual(new[] { queueA, queueC }) ||
                 !Equals(Control<Button>(window, "UpdateAllProfilesButton").Content, "Update all"))
                 throw new Exception("Profile selection lost display order, scope or queue snapshot.");
-            Console.WriteLine("PASS: dashboard queue checks, updates, selection and cancellation through actual buttons.");
+            var sort = Control<ComboBox>(window, "ProfileSort");
+            var cards = Control<ItemsControl>(window, "ProfileCards");
+            sort.SelectedItem = "Custom";
+            Invoke(window, "ReorderProfile", profiles[queueC], profiles[queueA]);
+            sort.SelectedItem = "Name";
+            if (cards.Items[0] != profiles[queueA]) throw new Exception("Name sort did not restore alphabetical order.");
+            sort.SelectedItem = "Custom";
+            if (cards.Items[0] != profiles[queueC]) throw new Exception("Lost custom profile order.");
+            starts.Clear();
+            ClickQueue("CheckAllProfilesButton");
+            FinishQueue();
+            if (!starts.SequenceEqual(new[] { queueC, queueA, queueB }))
+                throw new Exception("Batch ignored the custom order.");
+            sort.SelectedItem = "Name";
+            Console.WriteLine("PASS: dashboard queue checks, updates, selection, sorting, totals and cancellation through actual buttons.");
             Console.WriteLine("PASS: live profile switching, configurable bounded LRU cache, retained results after eviction, independent cancellation, persistent edits and conflicting-save protection.");
         }
         finally
