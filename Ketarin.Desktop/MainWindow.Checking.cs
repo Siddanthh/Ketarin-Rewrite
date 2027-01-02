@@ -91,9 +91,9 @@ public partial class MainWindow
             "Select jobs to check", explicitSelection: true);
 
     private async void CheckAll(object sender, RoutedEventArgs e)
-        => await CheckJobsAsync(JobsInSortOrder(), "No jobs in the active profile");
+        => await CheckJobsAsync(JobsInSortOrder(), "No jobs in the active profile", fullProfile: true);
 
-    private async Task CheckJobsAsync(JobRow[] selection, string emptyMessage, bool explicitSelection = false)
+    private async Task CheckJobsAsync(JobRow[] selection, string emptyMessage, bool explicitSelection = false, bool fullProfile = false)
     {
         if (operation is not null)
         {
@@ -108,12 +108,14 @@ public partial class MainWindow
 
         await RunJobBatchAsync(selection.Length, "Checking", async (token, advance, extend) =>
         {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var rows = new System.Collections.Concurrent.ConcurrentDictionary<XElement, JobRow>(selection.ToDictionary(row => row.Xml));
             using var individual = new IndividualJobRun(this, rows.Keys, token, row => rows[row.Xml] = row, extend);
             var comparisons = new Dictionary<XElement, int?>();
             int newer = 0, current = 0, skipped = 0, unknown = 0, downloaded = 0, downloadChecks = 0;
             foreach (var row in selection)
                 row.Report("", JobIndicator.File);
+            using var batchScope = new BatchScope(this);
             var failed = await BatchDownload.RunAsync(selection.Select(row => row.Xml), null, backupPath, RunDownloadHooks, token, WriteLog,
                 (job, result, output) =>
                 {
@@ -164,7 +166,7 @@ public partial class MainWindow
                     if (preparing) { ScrollToRunningJob(row); row.ReportChecking(); }
                     else row.Report("", JobIndicator.File);
                 }, jobCancellation: individual.TokenFor, priority: individual.Priority, initialCheck: true,
-                checkMode: async (job, jobToken) =>
+                sharedLimits: batchScope.Limits, checkMode: async (job, jobToken) =>
                 {
                     var row = rows[job];
                     var result = await CompareJobAsync(row, "version", (string?)job.Attribute(BackupFile.CurrentVersionAttribute), jobToken);
@@ -178,8 +180,8 @@ public partial class MainWindow
             var summary = $"Updates {newer}, no update {current}, unknown {unknown}, failed {failed}, skipped {skipped}";
             if (downloaded != 0 || downloadChecks != 0)
                 summary += $", downloaded {downloaded}, download checks {downloadChecks}";
-            RecordProfileRun(failed);
             WriteLog(summary);
+            CompleteJobRun(failed, fullProfile, started, token);
             return summary;
         });
     }

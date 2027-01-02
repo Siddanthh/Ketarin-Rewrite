@@ -55,9 +55,10 @@ public partial class MainWindow
         public string Path { get; } = path;
         public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
         public string LatestRun => run is null ? "No runs recorded"
-            : run.UpdatesAvailable is { } count
+            : (run.UpdatesAvailable is { } count
                 ? $"{run.Time.LocalDateTime:g} · {count} {(count == 1 ? "update" : "updates")} available · {run.Failures} failed"
-                : $"{run.Time.LocalDateTime:g} · {run.Failures} failed";
+                : $"{run.Time.LocalDateTime:g} · {run.Failures} failed")
+              + (run.Duration is { } elapsed ? $" · {ProfileRun.FormatDuration(elapsed)}" : "");
         public int Completed { get; private set; }
         public int Total { get; private set; }
         public string ProgressText { get; private set; } = "";
@@ -350,9 +351,9 @@ public partial class MainWindow
             return;
         }
         if (checkOnly)
-            await CheckJobsAsync(jobs, "No jobs in this profile");
+            await CheckJobsAsync(jobs, "No jobs in this profile", fullProfile: true);
         else
-            await UpdateRowsAsync(jobs, force: false);
+            await UpdateRowsAsync(jobs, force: false, fullProfile: true);
     }
 
     private void CancelDashboardProfile(Profile profile)
@@ -439,10 +440,14 @@ public partial class MainWindow
             OpenErrors(profile?.Name, operationErrors);
     }
 
-    private void RecordProfileRun(int failures)
+    private void CompleteJobRun(int failures, bool fullProfile, long started, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        WriteLog($"Elapsed time: {ProfileRun.FormatDuration(elapsed)}.");
+        if (!fullProfile) return;
         if (ActiveProfileRow is not { } profile) return;
-        var result = SnapshotProfileRun(failures);
+        var result = SnapshotProfileRun(failures) with { Duration = elapsed };
         var owner = dashboardHost ?? this;
         owner.preferences.Runs[profile.Path] = result;
         profile.SetRun(result);

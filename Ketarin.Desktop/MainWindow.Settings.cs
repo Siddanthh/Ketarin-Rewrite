@@ -229,9 +229,12 @@ public partial class MainWindow
             InheritField(panel, field.Name, input, () => int.Parse(input.Text), () => input.Text = DownloadOptions.Read(globalDownloads, field.Name, field.Default, field.Min, field.Max).ToString());
             return input;
         }).ToArray();
+        CheckBox? shareLimits = null;
         TextBox? bandwidth = null;
         if (global)
         {
+            shareLimits = Toggle(downloads, "Share parallel job limits across profiles", preferences.ShareParallelLimits);
+            shareLimits.ToolTip = "Limit checks and downloads separately across all profiles. Lower profile limits still apply. Changes take effect after active batches finish.";
             bandwidth = NumberBox(downloads, "Download speed limit (KiB/s, 0 = unlimited)", preferences.DownloadLimitKiB);
             bandwidth.ToolTip = "Limit total internal download speed across profiles. Zero allows full speed.";
             staging = new ComboBox { ItemsSource = new[] { "Destination folder", "Windows Temp", "Custom folder" },
@@ -827,6 +830,7 @@ public partial class MainWindow
             {
                 applyUpdates?.Invoke();
                 preferences.GlobalWorkspaceSettings = root.ToString(SaveOptions.DisableFormatting);
+                preferences.ShareParallelLimits = shareLimits!.IsChecked == true;
                 preferences.DownloadLimitKiB = BandwidthLimiter.LimitKiB = limit;
                 preferences.UsePowerShell7 = PowerShellRuntime.Use7 = usePowerShell7?.IsChecked == true;
                 preferences.UseSystemTemp = staging!.SelectedIndex == 1;

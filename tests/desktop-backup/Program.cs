@@ -1447,9 +1447,10 @@ internal static class Program
                 Array.Copy(ordered, subset, count);
                 return subset;
             }
-            run = (Task)Invoke("UpdateRowsAsync", First(3), false, false, false, false, true, true, true)!;
+            run = (Task)Invoke("UpdateRowsAsync", First(3), false, false, false, false, true, true, true, false)!;
             Wait(entered.Task);
             var activeProfile = typeof(MainWindow).GetProperty("ActiveProfileRow", flags)!.GetValue(session)!;
+            string LatestBatch() => (string)activeProfile.GetType().GetProperty("LatestRun")!.GetValue(activeProfile)!;
             string Phase() => (string)activeProfile.GetType().GetProperty("ProgressText")!.GetValue(activeProfile)!;
             int Completed() => (int)activeProfile.GetType().GetProperty("Completed")!.GetValue(activeProfile)!;
             if (planningEntered.Task.IsCompleted || !Phase().StartsWith("Updating") || Completed() != 0)
@@ -1533,10 +1534,12 @@ internal static class Program
             }
             else
             {
-                run = (Task)Invoke("UpdateRowsAsync", ordered, false, false, false, false, true, false, true)!;
+                run = (Task)Invoke("UpdateRowsAsync", ordered, false, false, false, false, true, false, true, true)!;
                 Wait(run);
             }
             VerifyIcons("Download check complete", "Success");
+            if (!LatestBatch().Contains(" failed · ") || !LatestBatch().EndsWith("s"))
+                throw new Exception("Full update did not report elapsed time after failures.");
             // A GET may be used to inspect metadata, even when no new file is saved.
 
             // Check All supports ordinary priority without changing the operation.
@@ -1544,7 +1547,7 @@ internal static class Program
             blockHead = true;
             entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            run = (Task)Invoke("CheckJobsAsync", ordered, "No jobs", false)!;
+            run = (Task)Invoke("CheckJobsAsync", ordered, "No jobs", false, true)!;
             Wait(entered.Task);
             if (typeof(MainWindow).GetField("PrioritizeAsAction", flags) is not null)
                 throw new Exception("Cross-operation priority menu is still present.");
@@ -1570,16 +1573,19 @@ internal static class Program
             Select("D");
             if (prioritize.IsEnabled) throw new Exception("Completed check left priority enabled.");
 
+            var lastBatch = LatestBatch();
             // Start with one check, then queue three distinct actions through the actual menu.
             entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            run = (Task)Invoke("CheckJobsAsync", First(1), "No jobs", true)!;
+            run = (Task)Invoke("CheckJobsAsync", First(1), "No jobs", true, false)!;
             Wait(entered.Task);
             Append("C", "CheckSelectedAction");
             Append("D", "ForceSelectionAction");
             Append("B", "CheckSelectedAction");
             release.TrySetResult();
             Wait(run);
+            if (LatestBatch() != lastBatch)
+                throw new Exception("Selected jobs overwrote the last full profile run.");
             if (Completed() != 4 || !starts.SequenceEqual(new[] { "D.bin" }))
                 throw new Exception("Added actions lost their requested operation: " + Phase() + string.Join(",", starts));
             Select("D");
@@ -6167,7 +6173,7 @@ internal static class Program
         try
         {
             watchInstall.Start();
-            WaitFor((Task)Invoke("UpdateRowsAsync", installBatch, false, true, false, true, true, false, false)!);
+            WaitFor((Task)Invoke("UpdateRowsAsync", installBatch, false, true, false, true, true, false, false, false)!);
             if (updateInstallError is not null)
                 throw updateInstallError;
             if (!completedDialog || File.ReadAllText(destinations[0]) != "fresh fixture"
@@ -6181,11 +6187,11 @@ internal static class Program
             var fileSize = (string?)checkedJob.Element("LastFileSize");
             var downloaded = (string?)checkedJob.Element("PreviousLocation");
             var lastUpdated = (string?)checkedJob.Element("LastUpdated");
-            WaitFor((Task)Invoke("CheckJobsAsync", firstInstall, "No jobs", false)!);
+            WaitFor((Task)Invoke("CheckJobsAsync", firstInstall, "No jobs", false, false)!);
             if (!statusLine.Text.Contains("no update 1", StringComparison.Ordinal)
                 || (string?)checkedJob.Element("LastUpdated") != lastUpdated)
                 throw new Exception("Check changed the installed package's update state.");
-            WaitFor((Task)Invoke("UpdateRowsAsync", firstInstall, true, false, false, false, true, false, false)!);
+            WaitFor((Task)Invoke("UpdateRowsAsync", firstInstall, true, false, false, false, true, false, false, false)!);
             if (fileSize is null || downloaded is null || (string?)checkedJob.Element("LastFileSize") != fileSize
                 || (string?)checkedJob.Element("PreviousLocation") != downloaded || File.ReadAllText(downloaded) != "fresh fixture")
                 throw new Exception("Check and Force Download lost the package state after Update and Install.");
@@ -6243,7 +6249,7 @@ internal static class Program
                     || (string?)checkedJob.Element("LastFileDate") != installDate)
                     throw new Exception($"Unexpected mixed installer result: {mixed}");
                 var failedUpdate = RunAndReadInstall(() => (Task)Invoke("UpdateRowsAsync",
-                    firstInstall, true, true, false, true, true, false, false)!);
+                    firstInstall, true, true, false, true, true, false, false, false)!);
                 if (failedUpdate.Status != "Installed 0 package(s). Failures: 1."
                     || !failedUpdate.Details.Contains("Process exited with code 37", StringComparison.Ordinal)
                     || File.Exists(failedCopy) || (string?)checkedJob.Element("PreviousLocation") != downloaded
@@ -6289,7 +6295,7 @@ internal static class Program
                 }
             };
             cancelWatch.Start();
-            try { WaitFor((Task)Invoke("UpdateRowsAsync", cancelBatch, false, true, false, true, true, false, false)!); }
+            try { WaitFor((Task)Invoke("UpdateRowsAsync", cancelBatch, false, true, false, true, true, false, false, false)!); }
             finally { cancelWatch.Stop(); }
             if (!stalledTransfer.Task.IsCompleted || cancelStatus != "Installation canceled." || File.Exists(destinations[1])
                 || File.Exists((string?)installationJobs[1].Element("TargetPath")))
@@ -7267,7 +7273,7 @@ internal static class Program
             var row = ((DataGrid)window.FindName("Jobs")).Items.Cast<object>().Single();
             var selection = Array.CreateInstance(row.GetType(), 1);
             selection.SetValue(row, 0);
-            Task Update() => (Task)Call("UpdateRowsAsync", selection, true, false, false, false, true, false, false)!;
+            Task Update() => (Task)Call("UpdateRowsAsync", selection, true, false, false, false, true, false, false, false)!;
             WaitFor(Update());
             if (File.ReadAllText(output) != "old package")
                 throw new Exception("Could not seed the saved package for the cancellation fixture.");
@@ -7701,7 +7707,7 @@ internal static class Program
             var selection = Array.CreateInstance(rows["active"].GetType(), names.Length);
             for (var index = 0; index < names.Length; index++)
                 selection.SetValue(rows[names[index]], index);
-            var update = (Task)Action("UpdateRowsAsync", selection, true, false, false, false, true, false, false)!;
+            var update = (Task)Action("UpdateRowsAsync", selection, true, false, false, false, true, false, false, false)!;
             try
             {
                 WaitFor(entered.Task.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -7818,7 +7824,7 @@ internal static class Program
                 throw new Exception($"Unexpected outcomes for edits during the active batch. Transfers: {string.Join(", ", transfers)}");
             var disabledSelection = Array.CreateInstance(rows["active"].GetType(), 1);
             disabledSelection.SetValue(rows["active"], 0);
-            WaitFor((Task)Action("UpdateRowsAsync", disabledSelection, true, false, false, false, true, false, false)!);
+            WaitFor((Task)Action("UpdateRowsAsync", disabledSelection, true, false, false, false, true, false, false, false)!);
             if (transfers.Count != 3 || File.Exists(Target("future")))
                 throw new Exception("The disabled active job was transferred again in a later update.");
 

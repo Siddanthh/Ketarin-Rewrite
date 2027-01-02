@@ -13,6 +13,7 @@ internal sealed class DesktopPreferences
     public ApplicationRelease? LatestRelease { get; set; }
     public string[] Profiles { get; set; } = [];
     public SchedulePreferences Schedule { get; set; } = new();
+    public bool ShareParallelLimits { get; set; }
     public int DownloadLimitKiB { get; set; }
     public bool UsePowerShell7 { get; set; }
     public string CustomTempFolder { get; set; } = "";
@@ -170,7 +171,13 @@ internal sealed class DesktopPreferences
 }
 
 internal sealed record ProfileSort(string Column, bool Descending);
-internal sealed record ProfileRun(DateTimeOffset Time, int Failures, int? UpdatesAvailable = null);
+internal sealed record ProfileRun(DateTimeOffset Time, int Failures, int? UpdatesAvailable = null, TimeSpan? Duration = null)
+{
+    public static string FormatDuration(TimeSpan elapsed) => elapsed.TotalHours >= 1
+        ? $"{(long)elapsed.TotalHours}h {elapsed.Minutes:00}m {elapsed.Seconds:00}s"
+        : elapsed.TotalMinutes >= 1 ? $"{elapsed.Minutes}m {elapsed.Seconds:00}s"
+        : elapsed.TotalSeconds < 1 ? "<1s" : $"{elapsed.Seconds}s";
+}
 internal sealed record DialogPosition(double X, double Y);
 internal sealed record DialogSize(double Width, double Height);
 internal sealed record WindowPlacement(int Left, int Top, int Right, int Bottom, bool Maximized);

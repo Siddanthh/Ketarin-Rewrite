@@ -1,5 +1,25 @@
 using System.Xml.Linq;
 
+internal sealed class SharedJobLimits(XElement? settings)
+{
+    private readonly SemaphoreSlim checks = new(DownloadOptions.Read(settings, "CheckThreadCount",
+        JobBatches.DefaultChecks, 1, DownloadOptions.MaxParallelJobs));
+    private readonly SemaphoreSlim downloads = new(DownloadOptions.Read(settings, "ThreadCount",
+        JobBatches.DefaultDownloads, 1, DownloadOptions.MaxParallelJobs));
+
+    public async ValueTask<IDisposable> EnterAsync(bool checking, CancellationToken token)
+    {
+        var slots = checking ? checks : downloads;
+        await slots.WaitAsync(token);
+        return new Slot(slots);
+    }
+
+    private sealed class Slot(SemaphoreSlim slots) : IDisposable
+    {
+        public void Dispose() => slots.Release();
+    }
+}
+
 internal static class JobBatches
 {
     internal const int DefaultChecks = 4;

@@ -73,6 +73,7 @@ public partial class MainWindow
         await RunAsync(async token =>
         {
             using var individual = new IndividualJobRun(this, wanted.Keys, token);
+            using var batchScope = new BatchScope(this);
             var failed = await BatchDownload.RunAsync(wanted.Keys, dialog.FolderName, backupPath, hooks,
                 token, WriteLog, (job, result, output) =>
                 {
@@ -84,19 +85,19 @@ public partial class MainWindow
                     WriteLog($"{row.Name}: {result}");
                     if (!JobRow.IsRetryStatus(result)) individual.Complete(job);
                 }, statusProgress: (job, status) => ReportTransferStatus(wanted[job], status), reportError: RecordOperationError,
-                rememberFolderDownloads: true, jobCancellation: individual.TokenFor, priority: individual.Priority);
+                rememberFolderDownloads: true, jobCancellation: individual.TokenFor, priority: individual.Priority, sharedLimits: batchScope.Limits);
             return failed == 0 ? "Batch complete" : $"Batch complete with {failed} failures";
         });
     }
 
     private async void UpdateWorkspace(object sender, RoutedEventArgs e)
-        => await UpdateRowsAsync(JobsInSortOrder(), force: false);
+        => await UpdateRowsAsync(JobsInSortOrder(), force: false, fullProfile: true);
 
     internal async Task UpdateOnStartup()
     {
         if (backupPath is not null && DownloadOptions.UpdateOnStartup(WorkspaceDefaults.Section(backup.Root, "DownloadSettings"))
             && JobsInSortOrder() is { Length: > 0 } jobs)
-            await UpdateRowsAsync(jobs, force: false);
+            await UpdateRowsAsync(jobs, force: false, fullProfile: true);
     }
 
     private async void UpdateSelection(object sender, RoutedEventArgs e) =>
@@ -117,7 +118,8 @@ public partial class MainWindow
         => await UpdateRowsAsync(JobsInSortOrder(), force: false, install: true);
 
     private async Task UpdateRowsAsync(IEnumerable<JobRow> selection, bool force, bool install = false, bool? runHooks = null,
-        bool installSelection = false, bool download = true, bool explicitSelection = false, bool confirmInstall = true)
+        bool installSelection = false, bool download = true, bool explicitSelection = false, bool confirmInstall = true,
+        bool fullProfile = false)
     {
         if (operation is not null)
         {
@@ -158,6 +160,7 @@ public partial class MainWindow
 
         async Task<string> WorkAsync(CancellationToken token, Action advance, InstallProgress? progress, Action<int> extend)
         {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             using var individual = !install && download ? new IndividualJobRun(this, rows.Keys, token, row => rows[row.Xml] = row, extend) : null;
             var explicitChecks = new HashSet<XElement>();
             Action<string> log = progress is null ? WriteLog : progress.WriteLog;
@@ -193,6 +196,7 @@ public partial class MainWindow
                 }
                 return setup.Summary(0);
             }
+            using var batchScope = new BatchScope(this);
             var failed = await BatchDownload.RunAsync(downloadRows.Select(row => row.Xml), null, backupPath, hooks, token, log,
                 (job, result, output) =>
                 {
@@ -252,7 +256,7 @@ public partial class MainWindow
                     else
                         row.Report("", JobIndicator.File);
                 }, jobCancellation: individual is null ? null : individual.TokenFor, priority: individual?.Priority,
-                checkMode: async (job, jobToken) =>
+                sharedLimits: batchScope.Limits, checkMode: async (job, jobToken) =>
                 {
                     var row = rows[job];
                     var result = await CompareJobAsync(row, "version", (string?)job.Attribute(BackupFile.CurrentVersionAttribute), jobToken);
@@ -265,7 +269,7 @@ public partial class MainWindow
                 ApplyGrouping(view);
                 UpdateFilteredJobCount(view);
             }
-            RecordProfileRun(failed + setup.Failed);
+            CompleteJobRun(failed + setup.Failed, fullProfile, started, token);
             if (install)
                 return setup.Summary(failed);
             return failed == 0 ? "Workspace update complete" : $"Workspace update completed with {failed} failures";

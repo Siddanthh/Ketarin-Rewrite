@@ -22,9 +22,16 @@ internal static class BatchDownload
         Action<XElement, bool>? reportPreparing = null, Action<XElement, TransferStatus>? statusProgress = null, Action<XElement, long?>? reportSize = null, Func<XElement, CancellationToken>? jobCancellation = null,
         JobBatchPriority? priority = null, bool initialCheck = false,
         Func<XElement, CancellationToken, Task<(int? Comparison, string Message)>>? checkMode = null,
-        Action<int, int, bool>? reportPlanning = null)
+        Action<int, int, bool>? reportPlanning = null, SharedJobLimits? sharedLimits = null)
     {
         var selected = jobs.Distinct().ToArray();
+        var pipeline = directory is null && afterJob is null && (!initialCheck || priority?.Accepting == true);
+        // Pipeline jobs hold one slot through resolution and transfer. Preflight
+        // batches must release planning slots before waiting for all plans.
+        async ValueTask<IDisposable?> EnterAsync(XElement job, bool wholeJob = false) =>
+            sharedLimits is not null && pipeline == wholeJob
+                ? await sharedLimits.EnterAsync(Mode(job) == JobBatchMode.Check, JobToken(job))
+                : null;
         // Do not reorder a dependency-ordered update-and-install batch.
         if (afterJob is not null) priority = null;
         JobBatchMode Mode(XElement job) => (directory is null ? priority?.ModeFor(job) : null)
@@ -125,6 +132,7 @@ internal static class BatchDownload
             Uri? requestedUrl = null;
             try
             {
+                using var slot = await EnterAsync(job);
                 var cookies = warm?.Cookies ?? new CookieContainer();
                 if (directory is null)
                 {
@@ -180,7 +188,6 @@ internal static class BatchDownload
         // Ordinary update/force batches pipeline each job. Keep full preflight for
         // chosen-folder downloads, ordered setup, and check-mode overrides.
         var live = directory is null && afterJob is null && priority?.Accepting == true ? priority : null;
-        var pipeline = directory is null && afterJob is null && (!initialCheck || live is not null);
         var prefetch = pipeline && selected.Length > downloads &&
             DownloadOptions.ReadFlag(DownloadOptions.ForJob(selected.FirstOrDefault()), "PrefetchLinks", false);
         TaskCompletionSource? nearEnd = null;
@@ -244,6 +251,7 @@ internal static class BatchDownload
             }
             try
             {
+                using var slot = await EnterAsync(plan.Job);
                 // Wait for this job's hooks, then protect destinations known at completion.
                 Func<IReadOnlySet<string>, Task>? cleanup = null;
                 var saved = await DirectDownload.RunAsync(plan.Job, plan.Output, hooks, jobToken, log,
@@ -268,6 +276,7 @@ internal static class BatchDownload
             Uri? url = null;
             try
             {
+                using var slot = await EnterAsync(job);
                 reportPreparing?.Invoke(job, true);
                 var (comparison, message) = Mode(job) == JobBatchMode.Check && checkMode is not null
                     ? await checkMode(job, jobToken)
@@ -376,6 +385,14 @@ internal static class BatchDownload
             if (Removed(job)) return new(job, null, null, null, null, null);
             if (JobToken(job).IsCancellationRequested) return new(job, null, null, null, null, null, Canceled: true);
             if (!EnabledForBatch(job)) return new(job, null, null, null, "Skipped (disabled)", null);
+            IDisposable? lease;
+            try { lease = await EnterAsync(job, wholeJob: true); }
+            catch (OperationCanceledException) when (JobToken(job).IsCancellationRequested)
+            {
+                return new(job, null, null, null, null, null, Canceled: true);
+            }
+            using var slot = lease;
+            if (Removed(job)) return new(job, null, null, null, null, null);
             if (CheckOnly(job, Mode(job))) return await CheckAsync(job);
             try
             {

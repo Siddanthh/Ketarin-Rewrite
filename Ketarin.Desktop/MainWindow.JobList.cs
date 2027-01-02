@@ -306,8 +306,8 @@ public partial class MainWindow
         var selected = Jobs.SelectedItems.Count > 0;
         var rows = selected ? SelectedJobsInSortOrder() : JobsInSortOrder();
         return checkOnly
-            ? CheckJobsAsync(rows, "No jobs to check", explicitSelection: selected)
-            : UpdateRowsAsync(rows, force, explicitSelection: selected);
+            ? CheckJobsAsync(rows, "No jobs to check", explicitSelection: selected, fullProfile: !selected)
+            : UpdateRowsAsync(rows, force, explicitSelection: selected, fullProfile: !selected && !force);
     }
 
     private JobRow[] SelectedJobsInSortOrder()

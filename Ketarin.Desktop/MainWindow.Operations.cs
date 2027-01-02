@@ -15,6 +15,30 @@ namespace Ketarin.Desktop;
 
 public partial class MainWindow
 {
+    // Overlapping profile batches use one snapshot, even if settings change mid-run.
+    private int activeBatches;
+    private SharedJobLimits? sharedLimits;
+
+    private sealed class BatchScope : IDisposable
+    {
+        private readonly MainWindow owner;
+        public SharedJobLimits? Limits => owner.sharedLimits;
+
+        public BatchScope(MainWindow window)
+        {
+            owner = window.UiOwner;
+            if (owner.activeBatches == 0 && owner.preferences.ShareParallelLimits)
+                owner.sharedLimits = new SharedJobLimits(owner.GlobalSettings().Element("DownloadSettings"));
+            owner.activeBatches++;
+        }
+
+        public void Dispose()
+        {
+            if (--owner.activeBatches == 0)
+                owner.sharedLimits = null;
+        }
+    }
+
     private async Task RunAsync(Func<CancellationToken, Task<string>> work)
     {
         if (UiOwner.updateCoordinator.Closing || operation is not null)

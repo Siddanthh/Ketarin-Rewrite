@@ -43,6 +43,50 @@ internal static class CrossOperationPriorityTests
         await Verify(2, 5);
     }
 
+    private static async Task VerifySharedLimitsAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var limits = new SharedJobLimits(new XElement("DownloadSettings",
+            new XElement("CheckThreadCount", 1), new XElement("ThreadCount", 1)));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = new ConcurrentQueue<string>();
+        Task<int> Profile(string name, CancellationToken jobToken)
+        {
+            var job = new XElement("ApplicationJob", new XElement("Name", name));
+            var workspace = new XDocument(new XElement("Jobs", job));
+            return BatchDownload.RunAsync([job], null, null, false, timeout.Token, _ => { }, (_, _, _) => { },
+                workspace: workspace, priority: new JobBatchPriority([job]) { Accepting = true },
+                initialCheck: true, sharedLimits: limits, jobCancellation: _ => jobToken,
+                checkMode: async (_, token) =>
+                {
+                    starts.Enqueue(name);
+                    await release.Task.WaitAsync(token);
+                    return (0, "No change");
+                });
+        }
+
+        var first = Profile("first", timeout.Token);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var waiting = Profile("canceled", cancel.Token);
+        cancel.Cancel();
+        await waiting.WaitAsync(timeout.Token);
+        var next = Profile("next", timeout.Token);
+        if (!starts.SequenceEqual(["first"]) || next.IsCompleted)
+            throw new Exception("Another profile bypassed the shared check limit.");
+        // Downloads have their own pool even while checks are saturated.
+        using (await limits.EnterAsync(false, timeout.Token))
+        {
+            var blocked = limits.EnterAsync(false, timeout.Token);
+            if (blocked.IsCompleted) throw new Exception("Shared download limit ignored.");
+            release.SetResult();
+            if ((await Task.WhenAll(first, next)).Any(n => n != 0) || !starts.SequenceEqual(["first", "next"]))
+                throw new Exception("Check slots leaked or a canceled profile ran.");
+            timeout.Cancel();
+            try { using var unexpected = await blocked; throw new Exception("Canceled download entered."); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     internal static async Task VerifyFinalAppendAsync()
     {
         foreach (var mode in Enum.GetValues<JobBatchMode>())
@@ -79,6 +123,7 @@ internal static class CrossOperationPriorityTests
     internal static async Task RunAsync()
     {
         await VerifyLimitsAsync();
+        await VerifySharedLimitsAsync();
         await VerifyFinalAppendAsync();
         var folder = Directory.CreateTempSubdirectory("ketarin-mode-priority-").FullName;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
