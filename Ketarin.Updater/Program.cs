@@ -34,10 +34,10 @@ internal static class Program
             var folder = Path.GetDirectoryName(helper)!;
             using var installed = PackageFileGuard.OpenWindows(Path.Combine(folder, "installed.zip"), false);
             using var proposed = PackageFileGuard.OpenWindows(Path.Combine(folder, "proposed.zip"), false);
-            var old = UpdatePackage.Verify(installed, request.InstalledTag[1..],
-                await ReleaseDownloads.Checksum(client, request.InstalledTag, timeout.Token));
+            var hashes = await ReleaseDownloads.ChecksumsAsync(client, request.InstalledTag, request.TargetTag, timeout.Token);
+            var old = UpdatePackage.Verify(installed, request.InstalledTag[1..], hashes.Installed);
             old.VerifyInstalled(folder);
-            var hash = await ReleaseDownloads.Checksum(client, request.TargetTag, timeout.Token);
+            var hash = hashes.Target;
             var next = UpdatePackage.Verify(proposed, request.TargetTag[1..], hash);
             using var stage = await UpdatePackage.StageAsync(proposed, request.TargetTag[1..], hash, timeout.Token);
             if (old.RecoveryRequired(root, next) != message.RecoveryOnly) return 4;

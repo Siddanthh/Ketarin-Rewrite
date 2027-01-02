@@ -82,6 +82,12 @@ async Task Transfer(string checksum, string location, bool cancel = false)
     }
     finally { Check(!Directory.Exists(stage.Root), "Transfer cleanup"); }
 }
+using (var pairClient = new HttpClient(new ChecksumPairHandler()))
+using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+{
+    var hashes = await ReleaseDownloads.ChecksumsAsync(pairClient, "v1.0.0-rc.89", "v1.0.0-rc.90", limit.Token);
+    Check(hashes == (new string('a', 64), new string('b', 64)), "Parallel manifest identities");
+}
 await Transfer(manifest, cdn);
 foreach (var bad in new[] { "missing", manifest + "\n" + manifest, manifest.Replace(digest, new string('0', 64)) })
 {
@@ -124,5 +130,22 @@ sealed class AssetHandler(HttpResponseMessage[] responses) : HttpMessageHandler
             request.Headers.Authorization != null || request.Headers.Contains("Cookie"))
             throw new Exception("Unsafe release request.");
         return Task.FromResult(responses[index++]);
+    }
+}
+
+sealed class ChecksumPairHandler : HttpMessageHandler
+{
+    private readonly TaskCompletionSource targetStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var installed = request.RequestUri == ReleaseAssetUrls.Official("v1.0.0-rc.89", true);
+        if (installed) await targetStarted.Task.WaitAsync(token);
+        else if (request.RequestUri == ReleaseAssetUrls.Official("v1.0.0-rc.90", true)) targetStarted.SetResult();
+        else throw new Exception("Unexpected checksum URL");
+        var version = installed ? "89" : "90";
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(new string(installed ? 'a' : 'b', 64) + $"  Ketarin-Windows-x64-1.0.0-rc.{version}.zip")
+        };
     }
 }

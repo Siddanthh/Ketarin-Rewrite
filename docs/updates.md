@@ -41,7 +41,7 @@ In Settings > General, **Verify integrity of downloaded files** defaults to on a
 
 ## Updating Ketarin itself
 
-Use Settings → Updates to check for a release. Save your settings and close editors before using the status-bar notification. The selected channel controls eligibility. Preparation is cancellable and installation requires confirmation. Finish active jobs and close other instances first. Keep a backup of portable data.
+Use **Help → Check for Updates…** or **Global settings → Updates → Check now**. When an update is available in Settings, choose **Save settings and review update…** to apply your changes and open the release notes. Choose **Install update…** to download and verify both packages. You can also open the update from the status bar. The selected channel controls eligibility. Preparation is cancellable and installation requires confirmation. Finish active jobs and close other instances first. Keep a backup of portable data.
 
 The updater supports official Windows x64 releases after RC88 with matching application inventories. Both official ZIPs and their SHA256SUMS.txt files must still be available. The installed Ketarin.package and every listed file must match the verified original. A downloaded ZIP cannot substitute for a missing installed manifest. The updater uses the system proxy or an unauthenticated custom proxy. Limits are 64 KiB per checksum manifest, 256 MiB per ZIP and 512 MiB expanded per package. Allow additional space for staging and backups.
 

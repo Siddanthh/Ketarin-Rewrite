@@ -50,7 +50,7 @@ public partial class MainWindow
             _ = CheckReleaseAsync(Candidates, null);
     }
 
-    private Action ConfigureUpdates(StackPanel panel)
+    private Action ConfigureUpdates(StackPanel panel, Action<ApplicationRelease> saveAndReview)
     {
         var enabled = new CheckBox { Content = "Automatically check for updates", IsChecked = preferences.CheckUpdates };
         panel.Children.Add(enabled);
@@ -66,12 +66,32 @@ public partial class MainWindow
         panel.Children.Add(new TextBlock { Text = "Current version  " + InstalledTag, Margin = new Thickness(0, 16, 0, 6) });
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         (bool Candidates, DateTimeOffset Checked, ApplicationRelease? Release)? preview = null;
+        var review = new Button { Content = "Save settings and review update…", HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(12, 4, 12, 4),
+            ToolTip = "Save all settings and close this window before reviewing the update. Installation requires confirmation." };
+        review.Click += (_, _) =>
+        {
+            if (review.Tag is ApplicationRelease release) saveAndReview(release);
+        };
         void DisplayLatest()
         {
             var selected = channel.SelectedIndex == 1;
             var latest = preview is { } result && result.Candidates == selected ? result.Release
                 : selected == Candidates ? preferences.LatestRelease : null;
             status.Text = "Latest available version  " + (latest?.Tag ?? "Not checked");
+            review.Visibility = Visibility.Collapsed;
+            review.Tag = null;
+            try
+            {
+                if (!ApplicationUpdates.Offer(latest, ReleaseVersion.Parse(InstalledTag), null, true)
+                    || (!selected && ReleaseVersion.Parse(latest!.Tag).Candidate.HasValue)) return;
+                review.Tag = latest;
+                review.Visibility = Visibility.Visible;
+            }
+            catch (Exception error) when (error is FormatException or OverflowException)
+            {
+                status.Text = "Check again to refresh the saved release.";
+            }
         }
         DisplayLatest();
         panel.Children.Add(status);
@@ -79,15 +99,23 @@ public partial class MainWindow
         var check = new Button { Content = "Check now", HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(12, 4, 12, 4) };
         panel.Children.Add(check);
+        panel.Children.Add(review);
         check.Click += async (_, _) =>
         {
             if (checkingUpdates) { status.Text = "An update check is already running. Try again shortly."; return; }
             channel.IsEnabled = check.IsEnabled = false;
+            review.Visibility = Visibility.Collapsed;
             status.Text = "Checking GitHub…";
             try
             {
                 var selected = channel.SelectedIndex == 1;
-                await CheckReleaseAsync(selected, status, release => preview = (selected, DateTimeOffset.UtcNow, release));
+                await CheckReleaseAsync(selected, status, release =>
+                {
+                    preview = (selected, DateTimeOffset.UtcNow, release);
+                    DisplayLatest();
+                    if (release is null) status.Text = "No published release was found for this channel.";
+                    else if (review.Visibility != Visibility.Visible) status.Text += " (up to date)";
+                });
             }
             finally { channel.IsEnabled = check.IsEnabled = true; }
         };
@@ -115,7 +143,17 @@ public partial class MainWindow
             MessageBox.Show(host, "An update check is already running.", "Ketarin updates");
             return;
         }
-        await host.CheckReleaseAsync(host.Candidates, null, fromHelp: true);
+        ApplicationRelease? available = null;
+        var action = (MenuItem)sender;
+        var title = action.Header;
+        action.Header = "Checking for updates…";
+        action.IsEnabled = false;
+        try { await host.CheckReleaseAsync(host.Candidates, null, result => available = result, fromHelp: true); }
+        finally { action.Header = title; action.IsEnabled = true; }
+        // The check must finish before the installer tests UpdateIdle().
+        if (!host.updateLifetime.IsCancellationRequested && ApplicationUpdates.Offer(available,
+            ReleaseVersion.Parse(InstalledTag), null, true))
+            host.ShowRelease(host, available!);
     }
 
     private async Task CheckReleaseAsync(bool candidates, TextBlock? status, Action<ApplicationRelease?>? onSuccess = null,
@@ -130,7 +168,7 @@ public partial class MainWindow
             var release = await Task.Run(async () =>
             {
                 // DesktopProxy applies the user's global proxy through HttpClient.DefaultProxy.
-                using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+                using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.All });
                 return await ApplicationUpdates.LatestAsync(client, candidates, timeout.Token);
             });
             if (updateLifetime.IsCancellationRequested) return;
@@ -142,21 +180,9 @@ public partial class MainWindow
                 SavePreferences();
                 RefreshUpdateBar();
             }
-            if (fromHelp)
-            {
-                if (ApplicationUpdates.Offer(release, installed, preferences.SkippedUpdate, true))
-                    ShowRelease(this, release!);
-                else
-                    MessageBox.Show(this, release is null ? "No published release was found for this channel."
-                        : $"Ketarin {InstalledTag} is up to date.", "Ketarin updates");
-            }
-            else if (status is not null && status.IsLoaded)
-            {
-                status.Text = "Latest available version  " + (release?.Tag ?? "No published release");
-                if (ApplicationUpdates.Offer(release, installed, preferences.SkippedUpdate, true))
-                    ShowRelease(Window.GetWindow(status), release!);
-                else if (release is not null) status.Text += " (up to date)";
-            }
+            if (fromHelp && !ApplicationUpdates.Offer(release, installed, null, true))
+                MessageBox.Show(this, release is null ? "No published release was found for this channel."
+                    : $"Ketarin {InstalledTag} is up to date.", "Ketarin updates");
         }
         catch (Exception error)
         {
@@ -277,11 +303,6 @@ public partial class MainWindow
                 install.IsEnabled = InstallationUnavailable(owner) == null;
             }
         };
-        if (reason != null) Add("Download and install…", () =>
-        {
-            if (MessageBox.Show(dialog, "Installation is manual. Open the official release, download the Windows x64 ZIP and verify SHA256SUMS.txt. Extract to a new folder and back up portable data before switching versions.",
-                "Open GitHub releases?", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes) View();
-        });
         Add("Remind me later", () => { UpdateBar.Visibility = Visibility.Collapsed; dialog.Close(); });
         Add("Skip this version", () => { preferences.SkippedUpdate = release.Tag; SavePreferences(); RefreshUpdateBar(); dialog.Close(); });
         Add("View release", View);

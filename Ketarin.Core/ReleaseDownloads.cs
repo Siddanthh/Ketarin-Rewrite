@@ -29,7 +29,10 @@ internal static class ReleaseDownloads
         try
         {
             var current = "v" + installedTag.TrimStart('v');
-            var original = await Download(client, current, stage, "installed.zip", progress, token).ConfigureAwait(false);
+            progress?.Report(new(current, 0, null, $"Fetching checksums for {current} and {release.Tag}…"));
+            var hashes = await ChecksumsAsync(client, current, release.Tag, token).ConfigureAwait(false);
+            progress?.Report(new(current, 0, null, $"Requesting the installed package {current}…"));
+            var original = await Download(client, current, stage, "installed.zip", progress, token, hashes.Installed).ConfigureAwait(false);
             progress?.Report(new(current, 0, null, "Checking installed files and staging the helper…"));
             UpdatePackage old;
             using (var file = PackageFileGuard.OpenWindows(Path.Combine(stage.Root, "installed.zip"), false))
@@ -37,7 +40,8 @@ internal static class ReleaseDownloads
                 old = UpdatePackage.Verify(file, current[1..], original);
                 await UpdatePackage.StageAsync(file, current[1..], original, token, stage).ConfigureAwait(false);
             }
-            var proposed = await Download(client, release.Tag, stage, "proposed.zip", progress, token).ConfigureAwait(false);
+            progress?.Report(new(release.Tag, 0, null, $"Requesting the new package {release.Tag}…"));
+            var proposed = await Download(client, release.Tag, stage, "proposed.zip", progress, token, hashes.Target).ConfigureAwait(false);
             progress?.Report(new(release.Tag, 0, null, "Verifying the downloaded package…"));
             using var next = PackageFileGuard.OpenWindows(Path.Combine(stage.Root, "proposed.zip"), false);
             stage.RecoveryOnly = old.RecoveryRequired(root, UpdatePackage.Verify(next, release.Tag[1..], proposed));
@@ -47,11 +51,19 @@ internal static class ReleaseDownloads
         catch { stage.Dispose(); throw; }
     }
 
+    internal static async Task<(string Installed, string Target)> ChecksumsAsync(HttpClient client,
+        string installed, string target, CancellationToken token)
+    {
+        // Both trusted manifests are independent. Preserve their order even if the target responds first.
+        var hashes = await Task.WhenAll(Checksum(client, installed, token), Checksum(client, target, token)).ConfigureAwait(false);
+        return (hashes[0], hashes[1]);
+    }
+
     internal static async Task<string> Download(HttpClient client, string tag, UpdatePackage.Stage stage,
-        string name, IProgress<AssetProgress>? progress, CancellationToken token)
+        string name, IProgress<AssetProgress>? progress, CancellationToken token, string? verifiedChecksum = null)
     {
         if (name is not ("installed.zip" or "proposed.zip")) throw new InvalidDataException();
-        var expected = await Checksum(client, tag, token).ConfigureAwait(false);
+        var expected = verifiedChecksum ?? await Checksum(client, tag, token).ConfigureAwait(false);
         using var output = stage.Create(name);
         var actual = await Transfer(client, tag, false, output, progress, token).ConfigureAwait(false);
         if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))

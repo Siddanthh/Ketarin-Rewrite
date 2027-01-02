@@ -438,7 +438,15 @@ public partial class MainWindow
         var readSchedule = global ? AddScheduleSettings(AddTab("Scheduling")) : null;
         var readApiTokens = global ? AddApiSettings(AddTab("API")) : null;
         var plugins = global ? AddTab("Tools") : null;
-        var applyUpdates = global ? UiOwner.ConfigureUpdates(AddTab("Updates")) : null;
+        ApplicationRelease? reviewAfterSave = null;
+        var applyUpdates = global ? UiOwner.ConfigureUpdates(AddTab("Updates"), release =>
+        {
+            // Reuse OK so validation, storage migration and save failures all apply.
+            var settingsWindow = Window.GetWindow(apply);
+            if (settingsWindow is null || !apply.IsEnabled) return;
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (settingsWindow.DialogResult == true) reviewAfterSave = release;
+        }) : null;
         var workspace = new DockPanel { Margin = new Thickness(14) };
         tabs.Items.Add(new TabItem { Header = "Advanced", Content = workspace });
         var initialXml = new XElement(root);
@@ -903,7 +911,9 @@ public partial class MainWindow
         editingSettings = true;
         try { dialog.ShowDialog(); }
         finally { editingSettings = false; UiOwner.TrimProfileSessions(); }
-        if (imported)
+        if (reviewAfterSave is not null && !UiOwner.updateLifetime.IsCancellationRequested)
+            UiOwner.ShowRelease(UiOwner, reviewAfterSave);
+        else if (imported)
             _ = Dispatcher.InvokeAsync(() => OpenSettings(global));
     }
 

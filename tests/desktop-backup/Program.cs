@@ -346,7 +346,7 @@ internal static class Program
                 var layout = (DockPanel)update.Content;
                 var buttons = layout.Children.OfType<WrapPanel>().Single().Children.OfType<Button>()
                     .ToDictionary(b => b.Content.ToString()!);
-                Assert(!buttons["Install update…"].IsEnabled && buttons["View release"].IsEnabled &&
+                Assert(!buttons.ContainsKey("Download and install…") && !buttons["Install update…"].IsEnabled && buttons["View release"].IsEnabled &&
                     buttons["Skip this version"].IsEnabled && buttons["Remind me later"].IsEnabled,
                     "Settings must block installation while retaining manual actions.");
                 Assert(layout.Children.OfType<TextBox>().Single().Text == "Fixture notes" &&
@@ -436,6 +436,40 @@ internal static class Program
             var persistedSort = sortFor.Invoke(persistedPrefs, [profile.ToUpperInvariant()])!;
             Assert((string)persistedSort.GetType().GetProperty("Column")!.GetValue(persistedSort)! == "BuiltIn:Category"
                 && (bool)persistedSort.GetType().GetProperty("Descending")!.GetValue(persistedSort)!, "Profile sort did not persist across restart.");
+
+            // Exercise the same save and close path as a manual check, with a cached
+            // release so this desktop test never contacts GitHub or runs an installer.
+            preferenceType.GetProperty("LatestRelease")!.SetValue(preferences, release);
+            var reviewed = false;
+            Exception? reviewFailure = null;
+            window.Dispatcher.BeginInvoke(() =>
+            {
+                var settings = Application.Current.Windows.OfType<Window>().Single(w => w.Title == "Global settings");
+                try
+                {
+                    var tabs = ((Panel)settings.Content).Children.OfType<TabControl>().Single();
+                    var updates = Page(tabs, "Updates");
+                    tabs.SelectedItem = updates;
+                    var panel = (StackPanel)((ScrollViewer)updates.Content).Content;
+                    var review = panel.Children.OfType<Button>().Single(b => Equals(b.Content, "Save settings and review update…"));
+                    Assert(review.Visibility == Visibility.Visible, "Available update cannot be reviewed from Settings.");
+                    panel.Children.OfType<CheckBox>().Single().IsChecked = false;
+                    review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(settings.DialogResult == true, "Review did not use the normal settings save path.");
+                    window.Dispatcher.BeginInvoke(() =>
+                    {
+                        var update = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "Ketarin update");
+                        if (update is null) return;
+                        reviewed = update.Owner == window && !settings.IsVisible && Equals(editing.GetValue(window), false)
+                            && Equals(preferenceType.GetProperty("CheckUpdates")!.GetValue(preferences), false);
+                        update.Close();
+                    }, DispatcherPriority.ApplicationIdle);
+                }
+                catch (Exception error) { reviewFailure = error; if (settings.IsVisible) settings.Close(); }
+            }, DispatcherPriority.ApplicationIdle);
+            Action("OpenSettings", true);
+            if (reviewFailure is not null) throw reviewFailure;
+            Assert(reviewed, "Release review did not move to the main window after saving settings.");
 
             Console.WriteLine("PASS: settings sidebar, script permission inheritance, profile sort isolation and persistence.");
         }
