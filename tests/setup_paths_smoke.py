@@ -54,3 +54,11 @@ with TemporaryDirectory(prefix="setup path ") as temp:
     setup(str(program.relative_to(old)), arguments, package, "--execute")
     assert (old / "installed-1.bin").read_bytes() == b"old"
     assert ET.parse(xml).findtext("ApplicationJob/PreviousLocation") == str(latest)
+
+    # Legacy XML serializers accept both numeric and textual booleans.
+    wait = ET.SubElement(step, "WaitForExit")
+    for value, expected in (("0", "do not wait"), (" 0 ", "do not wait"), ("1", "wait"),
+                            ("False", "do not wait"), ("true", "wait"), ("invalid", "wait")):
+        wait.text = value
+        preview = setup(str(program.relative_to(old)), "", package)
+        assert f"({expected})" in preview, (value, preview)

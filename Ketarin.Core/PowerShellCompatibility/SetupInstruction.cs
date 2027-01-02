@@ -111,7 +111,12 @@ namespace Ketarin
         }
         public bool WaitForExit
         {
-            get { bool wait; return !bool.TryParse(Read("WaitForExit"), out wait) || wait; }
+            get
+            {
+                var value = Read("WaitForExit");
+                bool wait;
+                return value.Trim() != "0" && (!bool.TryParse(value, out wait) || wait);
+            }
             set { Write("WaitForExit", XmlConvert.ToString(value)); }
         }
         public Dictionary<string, string> EnvironmentVariables

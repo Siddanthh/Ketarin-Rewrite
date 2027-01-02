@@ -149,7 +149,7 @@ Set-Content -LiteralPath 'setup.ok' -Value $app.Name
                            'powershell.exe -NoProfile -Command "$limit = (Get-Date).AddSeconds(8); '
                            'while (!(Test-Path next-step.bin) -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 50 }; '
                            'if (Test-Path next-step.bin) { Set-Content -LiteralPath child-observed.txt -Value ok }"\n')
-    step("StartProcessInstruction", FileName=wait_script.name, WaitForExit="false")
+    step("StartProcessInstruction", FileName=wait_script.name, WaitForExit="0")
     step("CopyFileInstruction", Target="next-step.bin")
     save()
     cli("setup", xml, "Setup", package, "--execute")

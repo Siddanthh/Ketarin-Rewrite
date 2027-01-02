@@ -109,7 +109,7 @@ internal sealed class StartProcessInstruction(XElement? definition = null) : Set
         ? FileName : $"Start \"{FileName}\" with following parameters: {Parameters}";
     public bool WaitForExit
     {
-        get => !bool.TryParse(Read("WaitForExit"), out var wait) || wait;
+        get => SetupPlan.ShouldWaitForExit(Read("WaitForExit"));
         set => Write("WaitForExit", value);
     }
 

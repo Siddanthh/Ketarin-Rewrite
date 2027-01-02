@@ -393,7 +393,7 @@ public partial class JobEditor
         var overwrite = new CheckBox { Content = "Overwrite existing files", IsChecked = (bool?)step.Element("Overwrite") != false };
         var deleteArchive = new CheckBox { Content = "Delete archive after successful extraction", IsChecked = (bool?)step.Element("DeleteArchive") == true };
         var wait = new CheckBox { Content = "Wait for the process to exit", Margin = new Thickness(0, 8, 0, 8),
-            IsChecked = !bool.TryParse((string?)step.Element("WaitForExit"), out var savedWait) || savedWait };
+            IsChecked = SetupPlan.ShouldWaitForExit((string?)step.Element("WaitForExit")) };
         var processName = new ComboBox { IsEditable = true, Text = (string?)step.Element("ProcessName") ?? "" };
         var environment = new TextBox { AcceptsReturn = true, Height = 100, VerticalContentAlignment = VerticalAlignment.Top,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Text = string.Join(Environment.NewLine,

@@ -9,6 +9,10 @@ internal static class SetupPlan
         XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance");
     internal const string DefaultCopySource = "{file}";
 
+    // Legacy XML booleans also allow 0 and 1. Missing or unknown values still wait.
+    internal static bool ShouldWaitForExit(string? value) =>
+        value?.Trim() != "0" && (!bool.TryParse(value, out var wait) || wait);
+
     internal static bool IsEnabled(XElement step) => (bool?)step.Element("Enabled") != false;
     internal static bool HasEnabled(XElement job) => job.Element("SetupInstructions")?.Elements("SetupInstruction").Any(IsEnabled) == true;
 
@@ -164,7 +168,7 @@ internal static class SetupPlan
                         executable = executable[1..^1];
                     executable = Required(executable, "Program");
                     var arguments = await Expand(item, "Parameters");
-                    var wait = !bool.TryParse((string?)item.Element("WaitForExit"), out var flag) || flag;
+                    var wait = ShouldWaitForExit((string?)item.Element("WaitForExit"));
                     var extension = Path.GetExtension(executable).ToLowerInvariant();
                     var info = CreateStartInfo(executable, arguments, folder, extension);
                     foreach (var entry in item.Element("EnvironmentVariables")?.Elements("item") ?? [])
