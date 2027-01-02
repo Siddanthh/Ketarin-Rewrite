@@ -255,6 +255,8 @@ public partial class MainWindow
             && !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)).ToArray();
     }
 
+    private AuditResults? auditResults;
+
     private void AuditBackup(object sender, RoutedEventArgs e)
     {
         ActivityPanel.IsExpanded = true;
@@ -267,6 +269,24 @@ public partial class MainWindow
         var jobs = Jobs.ItemsSource is ListCollectionView
             ? JobsInSortOrder().Select(row => row.Xml).ToArray()
             : JobElements.OrderBy(job => (string?)job.Element("Name"), StringComparer.CurrentCultureIgnoreCase).ToArray();
-        BackupAudit.Run(jobs, WriteLog, RunDownloadHooks);
+        var results = new List<AuditFinding>();
+        BackupAudit.Run(jobs, WriteLog, RunDownloadHooks, results.Add);
+        auditResults?.Close();
+        if (results.Count == 0) return;
+        auditResults = new AuditResults(results, finding =>
+        {
+            var row = JobsInSortOrder().FirstOrDefault(candidate => candidate.Xml == finding.Job);
+            if (row == null || row.Xml.Document != backup)
+            {
+                MessageBox.Show(auditResults!, "The job is no longer available. Run Audit workspace again.", "Audit workspace");
+                return;
+            }
+            var alreadyOpen = jobEditors.ContainsKey(row.Xml);
+            EditJobFor(row);
+            if (!alreadyOpen && jobEditors.TryGetValue(row.Xml, out var editor))
+                editor.NavigateAudit(finding.Field);
+        }) { Owner = UiOwner };
+        auditResults.Closed += (_, _) => auditResults = null;
+        auditResults.Show();
     }
 }

@@ -4101,6 +4101,21 @@ internal static class Program
                 if (grid.Items.Count != 1) throw new Exception("Audit fixture was not filtered.");
                 log.Clear();
                 typeof(MainWindow).GetMethod("AuditBackup", flags)!.Invoke(window, [window, new RoutedEventArgs()]);
+                var audit = window.OwnedWindows.OfType<AuditResults>().Single();
+                var filter = (TextBox)audit.FindName("Filter");
+                var severity = (ComboBox)audit.FindName("Severity");
+                var results = (DataGrid)audit.FindName("Results");
+                filter.Text = "zULu";
+                severity.SelectedIndex = 1;
+                if (results.Items.Count != 0) throw new Exception("Unexpected audit error.");
+                severity.SelectedIndex = 2;
+                if (results.Items.Count != 1 || results.SelectedIndex != 0) throw new Exception("Audit filter lost selection.");
+                ((Button)audit.FindName("OpenJob")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var opened = window.OwnedWindows.OfType<JobEditor>().Single();
+                if (((TextBox)opened.FindName("JobName")).Text != "Zulu" || grid.Items.Count != 1)
+                    throw new Exception("Audit navigation changed the filter or opened a different job.");
+                opened.Close();
+                audit.Close();
                 var names = log.Text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
                     .Select(line => line[(line.IndexOf("] ", StringComparison.Ordinal) + 2)..])
                     .Where(line => line is "Alpha" or "Mango" or "Zulu").ToArray();
