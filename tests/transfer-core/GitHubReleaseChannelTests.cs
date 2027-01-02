@@ -1,6 +1,7 @@
 #nullable enable
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 
 internal static class GitHubReleaseChannelTests
@@ -10,6 +11,16 @@ internal static class GitHubReleaseChannelTests
         await VerifyCacheAsync();
         using var handler = new Fixture();
         using var client = new HttpClient(handler);
+        foreach (var repo in new[] { "mixed-releases", "mixed-assets" })
+        {
+            var repository = $"https://github.com/ketarin-fixture/{repo}";
+            var url = GitHubReleaseSource.SelectionUrl(repository, null);
+            var listed = await GitHubReleaseSource.ListAsync(client, url, default, channel: GitHubReleaseSource.ReleaseChannel.Any);
+            var named = await GitHubReleaseSource.FindAsync(client, new Uri(repository + "/releases/latest/download/rav1e.exe"),
+                default, null, channel: GitHubReleaseSource.ReleaseChannel.Any);
+            if (listed.Count != 1 || named?.Tag != "v4" || listed[0].Download != named.Download)
+                throw new Exception($"Malformed rows hid a valid release asset for {repo}: listed {listed.Count}, named {named?.Tag}.");
+        }
         var selection = GitHubReleaseSource.SelectionUrl("https://github.com/ketarin-fixture/releases", null);
         var stable = await GitHubReleaseSource.ListAsync(client, selection, default);
         Equal("v1", stable.Single().Tag);
@@ -162,6 +173,21 @@ internal static class GitHubReleaseChannelTests
                 repo == "bad-assets" ? new[] { Release("p20250902", true, assetTag: "v1") } :
                 uri.Query.Contains("&page=2") ? new[] { Release("p20250902", true), Release("p20250101", true) } :
                 new[] { Release("unpublished", true, true), Release("v2") }.Concat(Enumerable.Range(1, 18).Select(i => Release($"v1.{i}"))).ToArray();
+            if (repo == "mixed-releases")
+                data = new object?[] { null, 42, Release("draft", draft: true), Release("v4") };
+            if (repo == "mixed-assets")
+            {
+                var release = JsonSerializer.SerializeToNode(Release("v4"))!;
+                var items = release["assets"]!.AsArray();
+                foreach (var key in new[] { "size", "updated_at", "id", "browser_download_url", "state", "name" })
+                {
+                    var broken = items.Last()!.DeepClone().AsObject();
+                    broken.Remove(key);
+                    items.Insert(0, broken);
+                }
+                items.Insert(0, null);
+                data = new[] { release };
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
                 RequestMessage = request, Content = new StringContent(JsonSerializer.Serialize(data))
             });

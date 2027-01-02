@@ -250,7 +250,8 @@ internal static class GitHubReleaseSource
                         break;
                     foreach (var candidate in document.RootElement.EnumerateArray())
                     {
-                        if (!candidate.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False
+                        if (candidate.ValueKind != JsonValueKind.Object
+                            || !candidate.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False
                             || !candidate.TryGetProperty("prerelease", out var pre)
                             || pre.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
                             || tagPattern is null && channel == ReleaseChannel.Prerelease && pre.ValueKind != JsonValueKind.True
@@ -277,10 +278,20 @@ internal static class GitHubReleaseSource
                     continue;
                 foreach (var asset in assets.EnumerateArray())
                 {
-                    var reportedName = asset.GetProperty("name").GetString();
-                    if ((choices is null && reportedName != name) || asset.GetProperty("state").GetString() != "uploaded")
+                    if (asset.ValueKind != JsonValueKind.Object
+                        || !asset.TryGetProperty("name", out var filename) || filename.ValueKind != JsonValueKind.String
+                        || !asset.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.String
+                        || state.GetString() != "uploaded")
                         continue;
-                    if (!Uri.TryCreate(asset.GetProperty("browser_download_url").GetString(), UriKind.Absolute, out var download)
+                    var reportedName = filename.GetString();
+                    if (choices is null && reportedName != name)
+                        continue;
+                    if (!asset.TryGetProperty("browser_download_url", out var urlField) || urlField.ValueKind != JsonValueKind.String
+                        || !asset.TryGetProperty("size", out var length) || length.ValueKind != JsonValueKind.Number || !length.TryGetInt64(out var size)
+                        || !asset.TryGetProperty("updated_at", out var date) || date.ValueKind != JsonValueKind.String || !date.TryGetDateTimeOffset(out var updated)
+                        || !asset.TryGetProperty("id", out var identity) || identity.ValueKind != JsonValueKind.Number || !identity.TryGetInt64(out var id))
+                        continue;
+                    if (!Uri.TryCreate(urlField.GetString(), UriKind.Absolute, out var download)
                         || !TryParse(download, out var assetOwner, out var assetRepo, out var assetTag, out var assetName)
                         || assetTag is null || expectedTag is not null && assetTag != expectedTag
                         || assetName != reportedName || !MatchesRepository(assetOwner, assetRepo))
@@ -290,9 +301,6 @@ internal static class GitHubReleaseSource
                             continue;
                         return null;
                     }
-                    var size = asset.GetProperty("size").GetInt64();
-                    var updated = asset.GetProperty("updated_at").GetDateTimeOffset();
-                    var id = asset.GetProperty("id").GetInt64();
                     if (size > 0 && id > 0)
                     {
                         var timing = cached ? "cached" : $"{timer.Elapsed.TotalSeconds:F1}s";
