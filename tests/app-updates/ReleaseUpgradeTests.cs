@@ -51,6 +51,10 @@ internal static class ReleaseUpgradeTests
             before.VerifyInstalled(target.Root);
             VerifyUserData();
             using var backup = before.Replace(target.Root, after, source, default);
+            // Simulate the desktop's ready signal so the updater validates and clears
+            // its pending marker. No application or user job is launched in this test.
+            if (!before.FinishRestart(target.Root, after, backup, StartupOutcome.Ready, () => throw new Exception("Unexpected restart")))
+                throw new Exception("Upgrade confirmation failed.");
             after.VerifyInstalled(target.Root);
             VerifyUserData();
             Console.WriteLine($"PASS {current} → {candidate} replacement, rollback and profile reopening. ZIP SHA256 {candidateHash}");
