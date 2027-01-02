@@ -444,9 +444,18 @@ internal static partial class GitHubAdditionalSources
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            throw new InvalidDataException("GitHub could not list Actions runs or artifacts. Check the repository and GitHub token permissions.");
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            // The picker displays this message directly. Do not echo a server-supplied
+            // reason phrase, response body or URL containing the user's filters.
+            var hint = response.StatusCode == HttpStatusCode.NotFound
+                ? " Check the repository and GitHub token permissions."
+                : DownloadRequest.ApiHint(response);
+            var message = $"GitHub Actions API returned HTTP {(int)response.StatusCode}." + hint;
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                throw new InvalidDataException(message);
+            throw new HttpRequestException(message, null, response.StatusCode);
+        }
         await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, token);
         return (ReadJson(await response.Content.ReadAsByteArrayAsync(token)),
             response.Headers.TryGetValues("Link", out var links) && links.Any(link => link.Contains("rel=\"next\"", StringComparison.Ordinal)));

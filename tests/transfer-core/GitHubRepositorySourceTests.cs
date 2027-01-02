@@ -9,6 +9,7 @@ internal static class GitHubRepositorySourceTests
 {
     internal static async Task Run()
     {
+        await VerifyActionsErrorsAsync();
         using var handler = new Fixture();
         using var client = new HttpClient(handler);
         var source = new XElement("GitHubRawFile", new XElement("Repository", "https://github.com/fake/repo"),
@@ -109,6 +110,50 @@ internal static class GitHubRepositorySourceTests
         {
             File.Delete(path);
             File.Delete(DirectDownload.GetStatePath(path));
+        }
+    }
+
+    private static async Task VerifyActionsErrorsAsync()
+    {
+        var source = new XElement("GitHubArtifact", new XElement("Repository", "https://github.com/example/repo"),
+            new XElement("Name", "private-marker"));
+        var selection = GitHubAdditionalSources.ConfigureArtifact(source);
+        foreach (var (code, exhausted, hint) in new[]
+        {
+            (403, true, "Retry in 45 seconds"), (429, false, "Retry in 45 seconds"),
+            (401, false, "expired"), (403, false, "permissions"), (404, false, "repository"),
+            (503, false, "HTTP 503"), (200, false, "invalid Actions response")
+        })
+        {
+            using var client = new HttpClient(new ErrorFeed(code, exhausted));
+            async Task<string> Message(bool picker)
+            {
+                try
+                {
+                    if (picker) await GitHubAdditionalSources.ListArtifactNamesAsync(client, selection, default);
+                    else await GitHubAdditionalSources.FindArtifactAsync(client, source, default);
+                }
+                catch (InvalidDataException error) when (code is 401 or 403 or 404 or 200) { return error.Message; }
+                catch (HttpRequestException error) when ((int?)error.StatusCode == code) { return error.Message; }
+                throw new Exception($"Actions accepted an invalid HTTP {code} response.");
+            }
+            var message = await Message(true);
+            if (message != await Message(false) || message.Contains("private-marker") || !message.Contains(hint))
+                throw new Exception($"Actions diagnostic incorrect for HTTP {code}, exhausted={exhausted}.");
+        }
+    }
+
+    private sealed class ErrorFeed(int code, bool exhausted) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var response = new HttpResponseMessage((HttpStatusCode)code)
+            {
+                ReasonPhrase = "private-marker", Content = new StringContent("""{"message":"private-marker"}""")
+            };
+            if (exhausted) response.Headers.Add("X-RateLimit-Remaining", "0");
+            if (exhausted || code == 429) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(45));
+            return Task.FromResult(response);
         }
     }
 
