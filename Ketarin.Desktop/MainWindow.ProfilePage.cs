@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace Ketarin.Desktop;
 
@@ -14,6 +15,8 @@ public partial class MainWindow
     private static readonly string[] ProfileSortOptions = ["Name", "Custom", "Last run", "Job count", "Updates available", "Failed"];
     private Point? profileDragStart;
     private Profile? draggingProfile;
+    private double profileGrabY;
+    private readonly Dictionary<FrameworkElement, TranslateTransform> profileOffsets = new();
 
     private Profile[] OrderedProfiles(IEnumerable<Profile> rows)
     {
@@ -52,31 +55,100 @@ public partial class MainWindow
 
     private void MoveProfile(object sender, MouseEventArgs e)
     {
-        if (sender is not Button { Tag: Profile profile, IsPressed: true } button || profileDragStart is not { } start
+        if (sender is not Button { Tag: Profile profile, IsMouseCaptured: true } button || profileDragStart is not { } start
             || e.LeftButton != MouseButtonState.Pressed || HasRunningProfiles) return;
         var delta = e.GetPosition(ProfileCards) - start;
         if (Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance &&
             Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance) return;
         profileDragStart = null;
+        if (preferences.ProfileOrder != "Custom" ||
+            ProfileCards.ItemContainerGenerator.ContainerFromItem(profile) is not FrameworkElement row) return;
+        profileGrabY = start.Y - row.TranslatePoint(new Point(), ProfileCards).Y;
         button.ReleaseMouseCapture();
         draggingProfile = profile;
         try { DragDrop.DoDragDrop(button, new DataObject("Ketarin.ProfileOrder", profile.Path), DragDropEffects.Move); }
-        finally { draggingProfile = null; }
+        finally
+        {
+            ClearProfilePreview();
+            draggingProfile = null;
+        }
+    }
+
+    // Use the original layout slots for hit testing. Animated rows can overlap
+    // the pointer, particularly when a profile summary wraps onto a second line.
+    private Profile? PreviewProfileDrag(Profile source, double pointerY, double grabY)
+    {
+        if (HasRunningProfiles || preferences.ProfileOrder != "Custom" ||
+            ProfileCards.ItemContainerGenerator.ContainerFromItem(source) is not FrameworkElement lifted ||
+            ProfileCards.ItemContainerGenerator.ContainerFromIndex(ProfileCards.Items.Count - 1) is not FrameworkElement last)
+            return null;
+        var from = ProfileCards.Items.IndexOf(source);
+        var target = from;
+        var height = lifted.ActualHeight;
+        var bottom = VisualTreeHelper.GetOffset(last).Y + last.ActualHeight;
+        var top = Math.Clamp(pointerY - grabY, 0, Math.Max(0, bottom - height));
+        var origin = VisualTreeHelper.GetOffset(lifted).Y;
+        for (var i = 0; i < ProfileCards.Items.Count; i++)
+        {
+            if (ProfileCards.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement row) continue;
+            var middle = VisualTreeHelper.GetOffset(row).Y + row.ActualHeight / 2;
+            if (i < from && top <= middle) { target = i; break; }
+            if (i > from && top + height >= middle) target = i;
+        }
+
+        Panel.SetZIndex(lifted, 10);
+        for (var i = 0; i < ProfileCards.Items.Count; i++)
+        {
+            if (ProfileCards.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement row) continue;
+            var offset = i == from ? top - origin :
+                i > from && i <= target ? -height : i < from && i >= target ? height : 0;
+            if (!profileOffsets.TryGetValue(row, out var move))
+            {
+                if (offset == 0 && i != from) continue;
+                row.RenderTransform = move = new TranslateTransform();
+                profileOffsets.Add(row, move);
+            }
+            if ((double)move.GetAnimationBaseValue(TranslateTransform.YProperty) == offset) continue;
+            var previous = move.Y;
+            move.Y = offset;
+            if (i != from && SystemParameters.ClientAreaAnimation)
+                move.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(previous, offset, TimeSpan.FromMilliseconds(120))
+                    {
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                        FillBehavior = FillBehavior.Stop
+                    });
+        }
+        return (Profile)ProfileCards.Items[target];
+    }
+
+    private void ClearProfilePreview()
+    {
+        foreach (var (row, move) in profileOffsets)
+        {
+            move.BeginAnimation(TranslateTransform.YProperty, null);
+            row.ClearValue(RenderTransformProperty);
+            row.ClearValue(Panel.ZIndexProperty);
+        }
+        profileOffsets.Clear();
     }
 
     private void ProfileDragOver(object sender, DragEventArgs e)
     {
-        if (draggingProfile is null) return;
-        e.Effects = HasRunningProfiles ? DragDropEffects.None : DragDropEffects.Move;
+        if (draggingProfile is not { } source) return;
+        e.Effects = PreviewProfileDrag(source, e.GetPosition(ProfileCards).Y, profileGrabY) is null
+            ? DragDropEffects.None : DragDropEffects.Move;
         e.Handled = true;
     }
 
     private void DropProfile(object sender, DragEventArgs e)
     {
-        if (draggingProfile is not { } source || sender is not Border { DataContext: Profile target }
-            || HasRunningProfiles || preferences.ProfileOrder != "Custom") return;
+        if (draggingProfile is not { } source) return;
         e.Handled = true;
-        ReorderProfile(source, target);
+        var target = PreviewProfileDrag(source, e.GetPosition(ProfileCards).Y, profileGrabY);
+        ClearProfilePreview();
+        e.Effects = target is null ? DragDropEffects.None : DragDropEffects.Move;
+        if (target != null) ReorderProfile(source, target);
     }
 
     private void ReorderProfile(Profile source, Profile target)

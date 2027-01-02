@@ -2121,6 +2121,27 @@ internal static class Program
             var sort = Control<ComboBox>(window, "ProfileSort");
             var cards = Control<ItemsControl>(window, "ProfileCards");
             sort.SelectedItem = "Custom";
+            Drain();
+            FrameworkElement Card(int index) => (FrameworkElement)cards.ItemContainerGenerator.ContainerFromIndex(index);
+            var lifted = Card(2);
+            var neighbor = Card(1);
+            var preview = Invoke(window, "PreviewProfileDrag", profiles[queueC], 4d, 4d);
+            if (preview != profiles[queueA] || cards.Items[0] != profiles[queueA] || Panel.GetZIndex(lifted) != 10
+                || lifted.RenderTransform is not TranslateTransform drag || drag.Y >= 0
+                || neighbor.RenderTransform is not TranslateTransform slide
+                || (double)slide.GetAnimationBaseValue(TranslateTransform.YProperty) != lifted.ActualHeight)
+                throw new Exception("Custom drag did not preview the new slot without reordering.");
+            if (Invoke(window, "PreviewProfileDrag", profiles[queueC], 4d, 4d) != preview)
+                throw new Exception("Moving rows changed the drag target under a stationary pointer.");
+            Invoke(window, "ClearProfilePreview");
+            if (Panel.GetZIndex(lifted) != 0 || !neighbor.RenderTransform.Value.IsIdentity
+                || !lifted.RenderTransform.Value.IsIdentity || cards.Items[2] != profiles[queueC])
+                throw new Exception("Canceled profile drag retained its preview or changed order.");
+            var bottom = Invoke(window, "PreviewProfileDrag", profiles[queueA], cards.ActualHeight - 1, 4d);
+            if (bottom != profiles[queueC] || (double)((TranslateTransform)neighbor.RenderTransform)
+                .GetAnimationBaseValue(TranslateTransform.YProperty) != -Card(0).ActualHeight)
+                throw new Exception("Downward drag did not move the intervening rows up.");
+            Invoke(window, "ClearProfilePreview");
             Invoke(window, "ReorderProfile", profiles[queueC], profiles[queueA]);
             sort.SelectedItem = "Name";
             if (cards.Items[0] != profiles[queueA]) throw new Exception("Name sort did not restore alphabetical order.");

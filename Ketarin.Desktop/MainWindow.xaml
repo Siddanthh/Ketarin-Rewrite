@@ -42,6 +42,10 @@
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="RowHighlight" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                             </Trigger>
+                            <DataTrigger Binding="{Binding Path=(Panel.ZIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="10">
+                                <Setter TargetName="RowHighlight" Property="Background" Value="{DynamicResource Surface}"/>
+                                <Setter TargetName="RowHighlight" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                 <Setter TargetName="RowHighlight" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                 <Setter TargetName="RowHighlight" Property="BorderThickness" Value="5,1,1,1"/>
@@ -220,11 +224,12 @@
                 </StackPanel>
             </Grid>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="ProfileCards">
+                <ItemsControl x:Name="ProfileCards" Background="Transparent" AllowDrop="True"
+                              PreviewDragOver="ProfileDragOver" PreviewDrop="DropProfile">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
-                                    ContextMenuOpening="ProfileMenuOpening" AllowDrop="True" DragOver="ProfileDragOver" Drop="DropProfile">
+                                    ContextMenuOpening="ProfileMenuOpening">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
