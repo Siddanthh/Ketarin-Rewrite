@@ -3,8 +3,9 @@ using System.IO.Enumeration;
 
 internal static class SetupActions
 {
-    internal static readonly string[] TaskActions = ["Enable", "Disable", "Start", "Stop"];
-    internal static readonly string[] ServiceActions = ["Start", "Stop", "Restart", "Automatic", "Automatic (delayed)", "Manual", "Disabled"];
+    internal static readonly string[] TaskActions = ["Enable", "Disable", "Start", "Stop", "Stop and disable", "Enable and start"];
+    internal static readonly string[] ServiceActions = ["Start", "Stop", "Restart", "Automatic", "Automatic (delayed)", "Manual", "Disabled",
+        "Stop and disable", "Manual and start", "Automatic and start", "Automatic (delayed) and start"];
 
     // With an empty include list, operate on the exact path; otherwise only matching files inside the folder.
     internal static Task FileActionAsync(string source, string? target, string include, string exclude,
@@ -117,10 +118,16 @@ internal static class SetupActions
 
     private static void EnsureNoLinks(string path) => SetupPathSafety.EnsureNoLinks(path, "File operation refuses symbolic links or junctions: ");
 
-    internal static void ValidateAction(string name, string action, string[] allowed)
+    internal static void ValidateAction(string name, string action, string[] allowed, bool wildcards = false)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['*', '?', '[', ']', '\r', '\n', '\0']) >= 0 || (name.StartsWith('-') || name.StartsWith('/')))
-            throw new InvalidDataException("Enter an exact task or service name, not a wildcard.");
+        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl) || name.IndexOfAny(['[', ']']) >= 0
+            || name.StartsWith('-') || name.StartsWith('/') || name.StartsWith(@"\\")
+            || (allowed == ServiceActions && name.Contains('\\')))
+            throw new InvalidDataException("Enter a valid local task or service name.");
+        if (!wildcards && name.IndexOfAny(['*', '?']) >= 0)
+            throw new InvalidDataException("Enable Use wildcards to enter a pattern.");
+        if (wildcards && !name.Any(char.IsLetterOrDigit))
+            throw new InvalidDataException("Include a letter or digit to narrow the pattern.");
         if (!allowed.Contains(action, StringComparer.Ordinal))
             throw new InvalidDataException("Unsupported action: " + action);
     }
@@ -133,7 +140,8 @@ internal static class SetupActions
             "Start" => ["/Run", "/TN", name],
             "Stop" => ["/End", "/TN", name],
             "Enable" => ["/Change", "/TN", name, "/ENABLE"],
-            _ => ["/Change", "/TN", name, "/DISABLE"],
+            "Disable" => ["/Change", "/TN", name, "/DISABLE"],
+            _ => throw new InvalidDataException("Expected a single task action."),
         };
         return RunAsync(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args, token, log);
     }
@@ -148,6 +156,7 @@ internal static class SetupActions
             var mode = action switch { "Automatic" => "auto", "Automatic (delayed)" => "delayed-auto", "Manual" => "demand", _ => "disabled" };
             return RunAsync(Path.Combine(Environment.SystemDirectory, "sc.exe"), ["config", name, "start=", mode], token, log);
         }
+        if (action is not ("Start" or "Stop" or "Restart")) throw new InvalidDataException("Expected a single service action.");
         var literal = "'" + name.Replace("'", "''") + "'";
         var command = "$ErrorActionPreference='Stop'; $svc=Get-Service -Name " + literal + "; " + (action switch
         {

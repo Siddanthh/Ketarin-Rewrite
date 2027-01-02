@@ -15,6 +15,14 @@ Job editor > Setup > Add instruction. Configure fields and use the arrows to cha
 | Close process | Close identified processes |
 | Custom command | Batch, PowerShell, C# or Python |
 
+**Windows service and Scheduled task**
+
+Exact names are the default. Select **Use wildcards** for case-insensitive matching with `*` (zero or more characters) and `?` (one character). Include at least one letter or digit. Use service names, for example `VendorUpdater*`. A task pattern such as `Update?` matches names in any folder. Use `\Vendor\Update?` to restrict it to that folder, or `\Update?` for root tasks. Wildcards stay within one path segment.
+
+**Preview matches** reads local names without changing anything. Use literal patterns for preview. Setup expands job variables and checks again at execution so it can find newly installed items. It logs the matched names and stops on no match or the first failure. Earlier changes remain in effect. Administrator permissions may be required.
+
+**Stop and disable** stops each match before disabling it. Tasks also support **Enable and start**. For services choose **Manual and start**, **Automatic and start**, or **Automatic (delayed) and start**. These set the startup type and start the service immediately.
+
 **Start process:** Put the program path in File name and its arguments in Parameters. A pair of surrounding double quotes on the program path is optional. Use explicit relative paths such as `.\tools\setup.exe` to launch a program under the selected package folder. Bare executable names continue to use normal system lookup. The child starts in the selected package folder. Quote parameter values containing spaces, for example "{file}".
 
 **Create shortcut:** Enter a name (defaults to `{appname}`), target file or folder (defaults to `{file}`), optional arguments, working directory, and custom icon path/index. Select any combination of Start menu (current user), user desktop and public desktop. Leave working directory blank to use the target's folder. By default existing same-named shortcuts are replaced; uncheck overwrite to keep them. The target must exist at execution time, so place the instruction after installation or extraction. Public desktop may require administrator permissions. Windows known folders are used, including redirected desktops.

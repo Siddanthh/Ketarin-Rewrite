@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
+if (args is ["--system-setup"]) { await SystemSetupFixture.Run(); return; }
+if (args.Length == 0) await SystemSetupFixture.Run();
 if (args is ["--native-sources"]) { await NativeSourceVariableTests.Run(); await DotNetFallbackFixture.Run(); return; }
 if (args is ["--artifact-picker"]) { await ArtifactPickerTests.Run(); return; }
 if (args is ["--variable-audit"]) { await VariableAuditTests.Run(); return; }

@@ -136,9 +136,10 @@ internal static class SetupPlan
                     var task = (string?)item.Attribute(InstructionType) == "ScheduledTaskInstruction";
                     var name = Required(await Expand(item, task ? "TaskName" : "ServiceName"), "Name");
                     var action = (string?)item.Element("Action") ?? "";
-                    SetupActions.ValidateAction(name, action, task ? SetupActions.TaskActions : SetupActions.ServiceActions);
+                    var wildcards = (bool?)item.Element("UseWildcards") == true;
+                    SetupActions.ValidateAction(name, action, task ? SetupActions.TaskActions : SetupActions.ServiceActions, wildcards);
                     plan.Add(new($"{action} {(task ? "scheduled task" : "Windows service")} {name}", (cancel, writeLog) =>
-                        task ? SetupActions.ScheduledTaskAsync(name, action, cancel, writeLog) : SetupActions.ServiceAsync(name, action, cancel, writeLog)));
+                        SystemSetup.RunAsync(task, name, action, wildcards, cancel, writeLog)));
                     break;
                 }
                 case "CreateShortcutInstruction":

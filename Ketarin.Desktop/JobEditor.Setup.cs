@@ -375,6 +375,9 @@ public partial class JobEditor
         var sourceKind = new ComboBox { ItemsSource = new[] { "File or folder", "File", "Directory" },
             SelectedItem = (string?)step.Element("SourceKind") ?? "File or folder" };
         var systemAction = type is "ScheduledTask" or "WindowsService";
+        var taskAction = type == "ScheduledTask";
+        var wildcards = new CheckBox { Content = "Use wildcards", IsChecked = systemAction && (bool?)step.Element("UseWildcards") == true,
+            ToolTip = "Match * for zero or more characters and ? for one. All matches are processed." };
         var recursive = new CheckBox { Content = "Include subfolders / allow recursive folder deletion", IsChecked = (bool?)step.Element("Recursive") == true };
         var moveOverwrite = new CheckBox { Content = "Overwrite existing files", IsChecked = (bool?)step.Element("Overwrite") == true };
         var action = new ComboBox();
@@ -385,7 +388,7 @@ public partial class JobEditor
             if (action.SelectedIndex < 0) action.SelectedIndex = 0;
             panel.Children.Add(new Label { Content = "Action" });
             panel.Children.Add(action);
-            panel.Children.Add(new TextBlock { Text = "Use an exact name. Administrator permissions may be required.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) });
+            panel.Children.Add(new TextBlock { Text = "Administrator permissions may be required.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) });
         }
         if (fileAction)
             panel.Children.Add(new TextBlock { Text = "Leave include patterns empty to operate on the exact file or folder. To select matching files inside a folder, enter patterns such as * or *.ini. Exclusions apply to pattern-based operations.", TextWrapping = TextWrapping.Wrap });
@@ -443,6 +446,61 @@ public partial class JobEditor
             }
             else
                 panel.Children.Add(input);
+        }
+        if (systemAction)
+        {
+            var input = inputs[fields[0]];
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 4) };
+            wildcards.VerticalAlignment = VerticalAlignment.Center;
+            var preview = new Button { Content = "Preview matches", Margin = new Thickness(12, 0, 0, 0),
+                ToolTip = "List matching names on this PC without making changes." };
+            row.Children.Add(wildcards);
+            row.Children.Add(preview);
+            panel.Children.Add(row);
+            var help = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = taskAction
+                ? @"Match task names in any folder or enter a path such as \Vendor\Update*. Wildcards stay within one path segment."
+                : "Match service names such as VendorUpdater*. Choose Manual or Automatic when enabling and starting a service." };
+            panel.Children.Add(help);
+            var results = new TextBox { IsReadOnly = true, MaxHeight = 165, TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed };
+            panel.Children.Add(results);
+            CancellationTokenSource? pending = null;
+            void ResetPreview()
+            {
+                pending?.Cancel();
+                pending = null;
+                results.Visibility = Visibility.Collapsed;
+                preview.IsEnabled = wildcards.IsChecked == true;
+                help.Visibility = preview.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+            }
+            ResetPreview();
+            input.TextChanged += (_, _) => ResetPreview();
+            wildcards.Checked += (_, _) => ResetPreview();
+            wildcards.Unchecked += (_, _) => ResetPreview();
+            panel.Unloaded += (_, _) => ResetPreview();
+            preview.Click += async (_, _) =>
+            {
+                using var scope = new CancellationTokenSource();
+                pending = scope;
+                preview.IsEnabled = false;
+                results.Text = "Looking up names…";
+                results.Visibility = Visibility.Visible;
+                try
+                {
+                    var pattern = Environment.ExpandEnvironmentVariables(input.Text);
+                    if (pattern.Contains('{'))
+                        throw new InvalidDataException("Preview needs a literal pattern. Job variables expand during setup.");
+                    var matches = await SystemSetup.PreviewAsync(taskAction, pattern, scope.Token);
+                    if (!scope.IsCancellationRequested)
+                        results.Text = matches.Length == 0 ? "No matches. Setup would stop here." :
+                            $"{matches.Length} match(es)" + Environment.NewLine + string.Join(Environment.NewLine, matches);
+                }
+                catch (Exception error) { if (!scope.IsCancellationRequested) results.Text = error.Message; }
+                finally
+                {
+                    if (pending == scope) { pending = null; preview.IsEnabled = true; }
+                }
+            };
         }
         if (type == "StartProcess")
         {
@@ -552,7 +610,16 @@ public partial class JobEditor
                 if (type == "MovePath") step.SetElementValue("Overwrite", moveOverwrite.IsChecked == true);
             }
             if (systemAction)
+            {
+                try
+                {
+                    SetupActions.ValidateAction(inputs[fields[0]].Text, action.SelectedItem as string ?? "",
+                        taskAction ? SetupActions.TaskActions : SetupActions.ServiceActions, wildcards.IsChecked == true);
+                }
+                catch (InvalidDataException error) { MessageBox.Show(dialog, error.Message, dialog.Title); return; }
+                step.SetElementValue("UseWildcards", wildcards.IsChecked == true ? "true" : null);
                 step.SetElementValue("Action", (string?)action.SelectedItem);
+            }
             foreach (var (field, input) in inputs)
                 step.SetElementValue(field, input.Text);
             dialog.DialogResult = true;
