@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.0.0-rc.89
+
+**Windows x64 prerelease · .NET 10 · Changes since RC88**
+
+**Install RC89 manually.** Finish active jobs, back up profiles and portable settings, verify the Windows ZIP against SHA256SUMS.txt and extract it into a fresh folder. RC88 and earlier lack the per-file manifest required for in-app installation. Keep Ketarin.package with the application.
+
+### Application updates
+
+- RC89 can prepare an update to a future compatible Windows x64 release. Download progress and cancellation are available before you confirm installation. Ketarin checks for active work and keeps normal save prompts.
+- The updater checks the official current and target ZIPs, SHA-256 checksums, per-file manifests and installed files. Only verified application files can be replaced. Profiles, portable settings and unrelated downloads stay in place.
+- The helper waits for Ketarin to close, records changes, verifies startup and attempts rollback on failure. If safe recovery cannot be confirmed, keep the backups for manual recovery.
+- Use **View release** for a manual install when files have been modified, inventories differ, either package cannot be verified, or a custom proxy needs authentication. [Update and recovery details](https://github.com/Siddanthh/Ketarin-Rewrite/blob/v1.0.0-rc.89/docs/updates.md)
+
+### Workspace audit
+
+- Filter findings by severity or text, see the affected job and field, and open the job with Enter or a double-click. Audit preserves existing editor drafts and the job list filter.
+- Check variable scope, source settings, extraction syntax, missing dependencies, setup cycles and potential destination conflicts offline. Audit suggests corrections without running commands or changing jobs.
+
+### Setup instructions
+
+- Running selected setup steps now uses the same workspace drive mappings as a full installation when locating saved and retained packages. Literal paths in arguments and copy steps stay unchanged.
+- Start Process now respects legacy XML values 0 (do not wait) and 1 (wait) in the editor, setup engine and script interfaces. Missing or invalid values still default to waiting.
+
+### GitHub, GitLab and Forgejo
+
+- The GitHub Actions picker skips expired or unusable artifacts and continues searching eligible runs. Rate-limit and permission errors now provide guidance without echoing server-supplied text or private filters.
+- A malformed GitHub release or asset entry no longer hides valid results later in the response.
+- GitLab and Forgejo reject mismatched pinned release tags before displaying or caching assets.
+
+Thanks to [@Aalind-S](https://github.com/Aalind-S) for PRs #23 through #30.
+
+[Full comparison since RC88](https://github.com/Siddanthh/Ketarin-Rewrite/compare/v1.0.0-rc.88...v1.0.0-rc.89)
+
 ## 1.0.0-rc.88
 
 **Windows x64 prerelease · .NET 10 · Changes since RC87**
