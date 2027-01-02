@@ -1,0 +1,64 @@
+using System.Security.Cryptography;
+using System.Xml.Linq;
+using Ketarin;
+
+internal static class ReleaseUpgradeTests
+{
+    // Exercise the first supported upgrade against the actual published inventory.
+    // Download only in the RC90 Windows packaging job. Never launch either archive.
+    internal static async Task RunAsync(string installedArchive, string candidateArchive)
+    {
+        const string current = "1.0.0-rc.89", candidate = "1.0.0-rc.90";
+        const string publishedHash = "571db87ce580eaadd14a1ee1dbf4d619584092d0192111ade27c1c8b84eac30d";
+        using var installed = File.OpenRead(installedArchive);
+        using var proposed = File.OpenRead(candidateArchive);
+        var candidateHash = Convert.ToHexStringLower(SHA256.HashData(proposed));
+        var before = UpdatePackage.Verify(installed, current, publishedHash);
+        var after = UpdatePackage.Verify(proposed, candidate, candidateHash);
+        using var target = await UpdatePackage.StageAsync(installed, current, publishedHash, default);
+        using var source = await UpdatePackage.StageAsync(proposed, candidate, candidateHash, default);
+        var files = new Dictionary<string, byte[]>();
+        var compression = JobDatabase.CompressDatabases;
+        try
+        {
+            var extra = Path.Combine(target.Root, "user.txt");
+            File.WriteAllText(extra, "keep");
+            files.Add(extra, File.ReadAllBytes(extra));
+            foreach (var compressed in new[] { false, true })
+            {
+                var path = Path.Combine(target.Root, $"profile-{compressed}.db");
+                JobDatabase.CompressDatabases = compressed;
+                JobDatabase.Create(new XDocument(new XElement("Jobs", new XElement("ApplicationJob",
+                    new XAttribute("Guid", Guid.NewGuid()), new XElement("Name", "Upgrade fixture"),
+                    new XElement("Notes", new string('x', 8192))))), path);
+                files.Add(path, File.ReadAllBytes(path));
+            }
+            void VerifyUserData()
+            {
+                foreach (var (path, bytes) in files)
+                {
+                    if (!File.ReadAllBytes(path).SequenceEqual(bytes) ||
+                        (path.EndsWith(".db") && JobDatabase.Open(path).Root?.Element("ApplicationJob")?.Element("Name")?.Value != "Upgrade fixture"))
+                        throw new InvalidDataException("Portable data changed during upgrade.");
+                }
+            }
+            try
+            {
+                using var unexpected = before.ReplaceFixture(target, after, source, _ => throw new IOException("Interrupted fixture"));
+                throw new Exception("No replacement occurred.");
+            }
+            catch (IOException error) when (error.Message == "Interrupted fixture") { }
+            before.VerifyInstalled(target.Root);
+            VerifyUserData();
+            using var backup = before.Replace(target.Root, after, source, default);
+            after.VerifyInstalled(target.Root);
+            VerifyUserData();
+            Console.WriteLine($"PASS {current} → {candidate} replacement, rollback and profile reopening. ZIP SHA256 {candidateHash}");
+        }
+        finally
+        {
+            JobDatabase.CompressDatabases = compression;
+            foreach (var path in files.Keys) File.Delete(path);
+        }
+    }
+}

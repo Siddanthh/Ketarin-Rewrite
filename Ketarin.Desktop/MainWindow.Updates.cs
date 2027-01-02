@@ -106,7 +106,20 @@ public partial class MainWindow
         };
     }
 
-    private async Task CheckReleaseAsync(bool candidates, TextBlock? status, Action<ApplicationRelease?>? onSuccess = null)
+    private async void CheckApplicationUpdates(object sender, RoutedEventArgs e)
+    {
+        // A cached profile has its own menu, but the shell owns update checks and shutdown.
+        var host = UiOwner;
+        if (host.checkingUpdates)
+        {
+            MessageBox.Show(host, "An update check is already running.", "Ketarin updates");
+            return;
+        }
+        await host.CheckReleaseAsync(host.Candidates, null, fromHelp: true);
+    }
+
+    private async Task CheckReleaseAsync(bool candidates, TextBlock? status, Action<ApplicationRelease?>? onSuccess = null,
+        bool fromHelp = false)
     {
         checkingUpdates = true;
         try
@@ -129,7 +142,15 @@ public partial class MainWindow
                 SavePreferences();
                 RefreshUpdateBar();
             }
-            if (status is not null && status.IsLoaded)
+            if (fromHelp)
+            {
+                if (ApplicationUpdates.Offer(release, installed, preferences.SkippedUpdate, true))
+                    ShowRelease(this, release!);
+                else
+                    MessageBox.Show(this, release is null ? "No published release was found for this channel."
+                        : $"Ketarin {InstalledTag} is up to date.", "Ketarin updates");
+            }
+            else if (status is not null && status.IsLoaded)
             {
                 status.Text = "Latest available version  " + (release?.Tag ?? "No published release");
                 if (ApplicationUpdates.Offer(release, installed, preferences.SkippedUpdate, true))
@@ -139,8 +160,10 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (status is not null)
-                status.Text = error is HttpRequestException ? error.Message : "Unable to check for updates. Please try again later.";
+            var message = error is HttpRequestException ? error.Message : "Unable to check for updates. Please try again later.";
+            if (fromHelp && !updateLifetime.IsCancellationRequested)
+                MessageBox.Show(this, message, "Ketarin updates", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else if (status is not null) status.Text = message;
         }
         finally { checkingUpdates = false; }
     }

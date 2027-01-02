@@ -140,6 +140,7 @@
             </MenuItem>
             <MenuItem Header="_Help" Padding="10,4">
                 <MenuItem Header="Tutorial" Click="OpenTutorial" InputGestureText="F1"/>
+                <MenuItem Header="Check for Updates…" Click="CheckApplicationUpdates"/>
                 <MenuItem Header="About" Click="ShowAbout"/>
             </MenuItem>
         </Menu>

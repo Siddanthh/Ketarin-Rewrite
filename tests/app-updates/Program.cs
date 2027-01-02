@@ -94,6 +94,8 @@ try { await Transfer(manifest, cdn, true); throw new Exception("Cancellation ign
 catch (OperationCanceledException) { }
 await CoordinatorTests.Run();
 PackageTests.Run();
+if (args is ["--verify-upgrade", var installedArchive, var candidateArchive])
+    await ReleaseUpgradeTests.RunAsync(installedArchive, candidateArchive);
 Console.WriteLine("Application updates passed");
 
 sealed class Fake(HttpResponseMessage[] responses) : HttpMessageHandler

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0-rc.90
+
+**Windows x64 prerelease · .NET 10 · Changes since RC89**
+
+### Profiles
+
+- See job counts such as **Main (219)** after opening or running a profile. The last full check or update shows its operation, date, updates available, failures and elapsed time. Selected jobs log their time separately and keep the previous full run intact.
+- Sort by name, custom order, last run, job count, updates available or failures. Choose Custom and drag profiles to reorder them. Batches follow the displayed order at the time they start.
+- Use Ctrl+click to select profiles and Escape or a click on empty space to clear the selection. Multi-profile batches show combined totals and elapsed time, with incomplete profiles identified separately.
+- Right-click a profile to open it, check or update all jobs, retry failed checks or downloads, open its folder, edit settings or remove it from the list while keeping the database on disk. Hover for backup and schedule details.
+
+### Downloads and updates
+
+- **Global settings → Downloads → Share parallel job limits across profiles** optionally shares separate check and download limits across active profiles. Lower profile limits still apply. The option is off by default.
+- **Help → Check for Updates…** checks the selected channel even when automatic checks are disabled. Installation still requires confirmation.
+- RC89 users with an intact package can use the Release Candidate channel. RC88 and earlier require manual installation. Keep a backup of profiles and portable settings. [Update and recovery instructions](https://github.com/Siddanthh/Ketarin-Rewrite/blob/v1.0.0-rc.90/docs/updates.md)
+
+[Full comparison since RC89](https://github.com/Siddanthh/Ketarin-Rewrite/compare/v1.0.0-rc.89...v1.0.0-rc.90)
+
 ## 1.0.0-rc.89
 
 **Windows x64 prerelease · .NET 10 · Changes since RC88**
