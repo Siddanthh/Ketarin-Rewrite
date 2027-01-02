@@ -453,10 +453,11 @@ internal static partial class DirectDownload
                 lastModified = state.LastModified;
         }
 
+        var requestUri = uri;
         var useHttp11 = false;
         HttpRequestMessage CreateRequest()
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
             if (useHttp11)
             {
                 request.Version = HttpVersion.Version11;
@@ -510,8 +511,29 @@ internal static partial class DirectDownload
             }
         }
 
+        async Task<(HttpResponseMessage Response, ReadOnlyMemory<byte> Prefix)> SendDotNetAsync(Uri address)
+        {
+            if (address != uri)
+            {
+                // Keep retries, range requests and resume on the selected host.
+                requestUri = address;
+                entityTag = null;
+                lastModified = null;
+                referer = null;
+            }
+            var package = await SendPackageAsync(retryCount);
+            if (!package.Response.IsSuccessStatusCode && package.Response.StatusCode != HttpStatusCode.NotModified)
+            {
+                using var failed = package.Response;
+                DownloadRequest.EnsureSuccess(failed, address);
+            }
+            return package;
+        }
+
         (HttpResponseMessage? Response, ReadOnlyMemory<byte> Prefix) initial = fileTransfer || browser || mega
-            ? default : await SendPackageAsync(retryCount);
+            ? default : BackupFile.SourceType(job) == DotNetReleaseSource.Kind && nativeChecksum is not null
+                ? await DotNetReleaseSource.WithFallbackAsync(uri, SendDotNetAsync, cancellationToken, log)
+                : await SendPackageAsync(retryCount);
         using var httpResponse = initial.Response;
         if (httpResponse?.StatusCode == HttpStatusCode.NotModified && (entityTag is not null || lastModified is not null))
         {

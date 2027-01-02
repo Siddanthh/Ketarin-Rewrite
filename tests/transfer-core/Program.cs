@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
-if (args is ["--native-sources"]) { await NativeSourceVariableTests.Run(); return; }
+if (args is ["--native-sources"]) { await NativeSourceVariableTests.Run(); await DotNetFallbackFixture.Run(); return; }
 if (args is ["--artifact-picker"]) { await ArtifactPickerTests.Run(); return; }
 if (args is ["--variable-audit"]) { await VariableAuditTests.Run(); return; }
 if (args.Length == 0) await VariableAuditTests.Run();
@@ -304,6 +304,7 @@ await MegaMetadataTests.Run();
 await GitHubReleaseChannelTests.Run();
 await MigrationFixTests.Run();
 await NativeSourceVariableTests.Run();
+await DotNetFallbackFixture.Run();
 await SecurityAuditTests.RunAsync();
 if (OperatingSystem.IsWindows())
 {

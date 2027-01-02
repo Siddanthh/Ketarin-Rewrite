@@ -7,22 +7,52 @@ using System.Xml.Linq;
 internal static class DotNetReleaseSource
 {
     internal const string Kind = "DotNetRelease";
-    private static readonly ConcurrentDictionary<string, (DateTimeOffset Expiry, byte[] Data)> Cache = new();
+    private const string Primary = "builds.dotnet.microsoft.com";
+    private const string Alternate = "dotnetcli.blob.core.windows.net";
+    private static readonly ConcurrentDictionary<string, (DateTimeOffset Expiry, byte[] Data, bool Alternate)> Cache = new();
+
+    private static Uri? AlternateUrl(Uri url) =>
+        url.Scheme == "https" && url.Host == Primary && url.IsDefaultPort && url.UserInfo.Length == 0
+        && url.Query.Length == 0 && url.Fragment.Length == 0 && url.AbsolutePath.StartsWith("/dotnet/", StringComparison.Ordinal)
+            ? new UriBuilder(url) { Host = Alternate }.Uri : null;
+
+    internal static async Task<T> WithFallbackAsync<T>(Uri url, Func<Uri, Task<T>> send,
+        CancellationToken token, Action<string>? log)
+    {
+        try { return await send(url); }
+        catch (Exception error) when (!token.IsCancellationRequested && MirrorSources.NetworkFailure(error)
+            && error is not HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError }
+            && (error is not HttpRequestException { StatusCode: { } status } || (int)status is 408 or >= 500)
+            && AlternateUrl(url) is { } fallback)
+        {
+            token.ThrowIfCancellationRequested();
+            log?.Invoke($"Microsoft .NET request to {Primary} failed. Trying {Alternate}.");
+            return await send(fallback);
+        }
+    }
+
+    private static async Task<byte[]> ReadFeedAsync(HttpClient client, Uri url, CancellationToken token)
+    {
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync(16 * 1024 * 1024, token);
+        return await response.Content.ReadAsByteArrayAsync(token);
+    }
 
     internal static async Task<(Uri Url, string Version, DownloadChecksum Checksum)> FindAsync(
-        HttpClient client, XElement settings, CancellationToken token)
+        HttpClient client, XElement settings, CancellationToken token, Action<string>? log = null)
     {
         var channel = (string?)settings.Element("Channel") ?? "";
         if (!Regex.IsMatch(channel, @"\A[0-9]{1,2}\.0\z"))
             throw new InvalidDataException("Enter a .NET major channel such as 8.0.");
         if (!Cache.TryGetValue(channel, out var entry) || entry.Expiry <= DateTimeOffset.UtcNow)
         {
-            using var response = await client.GetAsync(
-                $"https://builds.dotnet.microsoft.com/dotnet/release-metadata/{channel}/releases.json",
-                HttpCompletionOption.ResponseHeadersRead, token);
-            response.EnsureSuccessStatusCode();
-            await response.Content.LoadIntoBufferAsync(16 * 1024 * 1024, token);
-            entry = (DateTimeOffset.UtcNow.AddMinutes(1), await response.Content.ReadAsByteArrayAsync(token));
+            var feed = new Uri($"https://{Primary}/dotnet/release-metadata/{channel}/releases.json");
+            entry = await WithFallbackAsync(feed, async url =>
+            {
+                var data = await ReadFeedAsync(client, url, token);
+                return (DateTimeOffset.UtcNow.AddMinutes(1), data, url.Host == Alternate);
+            }, token, log);
             // Each channel can retain up to 16 MiB. Remove only the exact
             // expired entry observed, so a concurrent refresh survives.
             var now = DateTimeOffset.UtcNow;
@@ -30,7 +60,13 @@ internal static class DotNetReleaseSource
                 if (pair.Value.Expiry <= now) Cache.TryRemove(pair);
             Cache[channel] = entry;
         }
-        return Select(entry.Data, settings);
+        var selection = Select(entry.Data, settings);
+        if (entry.Alternate && AlternateUrl(selection.Url) is { } mirror)
+        {
+            log?.Invoke($"Using Microsoft .NET fallback {Alternate} for the package.");
+            selection.Url = mirror;
+        }
+        return selection;
     }
 
     internal static (Uri Url, string Version, DownloadChecksum Checksum) Select(byte[] data, XElement settings)

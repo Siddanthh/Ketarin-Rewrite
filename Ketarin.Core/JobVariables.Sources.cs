@@ -175,7 +175,7 @@ internal sealed partial class JobVariables
             {
                 var source = job.Element(DotNetReleaseSource.Kind) ?? throw new InvalidDataException("Configure a Microsoft .NET source.");
                 source = await ResolveNativeSourceAsync(source, cancellationToken);
-                var selected = await DotNetReleaseSource.FindAsync(client, source, cancellationToken);
+                var selected = await DotNetReleaseSource.FindAsync(client, source, cancellationToken, writeLog);
                 SourceChecksum = selected.Checksum;
                 SetSourceVersion(selected.Version);
                 writeLog($"Microsoft .NET release feed selected {selected.Version}.");
