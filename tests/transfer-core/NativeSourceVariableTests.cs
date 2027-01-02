@@ -123,13 +123,28 @@ internal static class NativeSourceVariableTests
                 ForgeReleaseSource.Tokens = service => service == key ? ["expired", "fixture-key"] : [];
                 var scheme = kind == ForgeReleaseSource.GitLab ? "Bearer" : "token";
                 fixture.Auth.Clear();
-                await ForgeReleaseSource.ListAsync(client, kind, api, default);
+                var logs = new List<string>();
+                var job = Job(Source(kind, ("Repository", "https://forge-fixture.example/owner/tool"), ("Tag", "v17"), ("Asset", "*.zip")));
+                await new JobVariables(client, job, logs.Add).ResolveDownloadAsync(default);
                 if (!fixture.Auth.SequenceEqual(new[] { scheme + " expired", scheme + " fixture-key" }))
                     throw new Exception("Release API did not retry with the next server token.");
                 fixture.Auth.Clear();
                 await ForgeReleaseSource.ListAsync(client, kind, new UriBuilder(api) { Port = 8443 }.Uri, default);
                 ForgeReleaseSource.Tokens = _ => [];
-                await ForgeReleaseSource.ListAsync(client, kind, api, default);
+                await new JobVariables(client, job, logs.Add).ResolveDownloadAsync(default);
+                await new JobVariables(client, job, logs.Add).ResolveDownloadAsync(default);
+                var warm = new JobVariables(client, job, logs.Add) { PrefetchOnly = true };
+                await warm.ResolveDownloadAsync(default);
+                var queued = new JobVariables(client, job, logs.Add);
+                queued.ReuseLinkInputs(warm);
+                await queued.ResolveDownloadAsync(default);
+                var service = kind == ForgeReleaseSource.GitLab ? "GitLab" : "Forgejo";
+                var prefix = $"{service} Releases API found 1 asset(s) on forge-fixture.example ";
+                if (!logs.Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).SequenceEqual(new[]
+                    { prefix + "(authenticated, token 2).", prefix + "(anonymous).", prefix + "(anonymous, cached).",
+                      prefix + "(anonymous, cached, prefetched)." })
+                    || logs.Any(line => line.Contains("expired") || line.Contains("fixture-key")))
+                    throw new Exception("Release logging lost the successful token number, leaked a key or misreported anonymous access.");
                 if (!fixture.Auth.SequenceEqual(new[] { "", "" }) || client.DefaultRequestHeaders.Authorization is not null)
                     throw new Exception("Release API token or cached private metadata escaped its scope.");
             }

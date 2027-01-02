@@ -226,6 +226,12 @@ internal sealed partial class JobVariables
                 var release = prefetchedRelease is { } warm && warm.Api == api ? warm.Release
                     : await ForgeReleaseSource.ListAsync(client, kind, api, cancellationToken);
                 if (PrefetchOnly) prefetchedRelease = (api, release);
+                else
+                {
+                    var service = kind == ForgeReleaseSource.GitLab ? "GitLab" : "Forgejo";
+                    var prefetch = prefetchedRelease?.Api == api ? ", prefetched" : "";
+                    writeLog($"{service} Releases API found {release.Assets.Count} asset(s) on {api.Authority} ({release.Access}{prefetch}).");
+                }
                 if (!string.IsNullOrWhiteSpace(tag) && tag.Trim() != release.Tag)
                     throw new InvalidDataException("The server returned a release with a different tag than the saved selection.");
                 if (!HasDefinition("version")) values["version"] = release.Tag;

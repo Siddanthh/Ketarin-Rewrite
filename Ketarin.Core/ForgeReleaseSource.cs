@@ -7,7 +7,7 @@ internal static class ForgeReleaseSource
     internal const string GitLab = "GitLabRelease";
     internal const string Forgejo = "ForgejoRelease";
     internal sealed record Asset(string Name, Uri Download);
-    internal sealed record Release(string Tag, IReadOnlyList<Asset> Assets);
+    internal sealed record Release(string Tag, IReadOnlyList<Asset> Assets, string Access);
     private static readonly ConcurrentDictionary<Uri, (DateTimeOffset Expires, Release Release)> Cache = new();
 
     internal static Func<string, IReadOnlyList<string>> Tokens { get; set; } = _ => [];
@@ -22,7 +22,7 @@ internal static class ForgeReleaseSource
     internal static System.Net.Http.Headers.AuthenticationHeaderValue Authorization(string kind, string value) =>
         new(kind == Forgejo ? "token" : "Bearer", value);
 
-    private static async Task<HttpResponseMessage> FetchAsync(HttpClient client, string kind, Uri api,
+    private static async Task<(HttpResponseMessage Response, int TokenNumber)> FetchAsync(HttpClient client, string kind, Uri api,
         IReadOnlyList<string> keys, CancellationToken token)
     {
         for (var index = 0; ; index++)
@@ -32,7 +32,7 @@ internal static class ForgeReleaseSource
                 request.Headers.Authorization = Authorization(kind, keys[index]);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (index + 1 >= keys.Count || (int)response.StatusCode is not (401 or 403 or 404 or 429))
-                return response;
+                return (response, keys.Count == 0 ? 0 : index + 1);
             response.Dispose();
         }
     }
@@ -69,13 +69,16 @@ internal static class ForgeReleaseSource
         var keys = Tokens(ServiceKey(kind, api));
         // Never reuse an authenticated release across accounts or after token removal.
         if (keys.Count == 0 && Cache.TryGetValue(api, out var entry) && entry.Expires > DateTimeOffset.UtcNow)
-            return entry.Release;
+            return entry.Release with { Access = "anonymous, cached" };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         byte[] data;
+        int tokenNumber;
         try
         {
-            using var response = await FetchAsync(client, kind, api, keys, timeout.Token);
+            var fetched = await FetchAsync(client, kind, api, keys, timeout.Token);
+            using var response = fetched.Response;
+            tokenNumber = fetched.TokenNumber;
             if (!response.IsSuccessStatusCode)
                 throw new HttpRequestException($"Release API returned HTTP {(int)response.StatusCode}." +
                     DownloadRequest.ApiHint(response), null, response.StatusCode);
@@ -121,7 +124,8 @@ internal static class ForgeReleaseSource
                 }
             }
         }
-        var release = new Release(tag, assets.Distinct().ToArray());
+        var access = tokenNumber == 0 ? "anonymous" : $"authenticated, token {tokenNumber}";
+        var release = new Release(tag, assets.Distinct().ToArray(), access);
         if (Cache.Count > 512)
             Cache.Clear();
         if (keys.Count == 0) Cache[api] = (DateTimeOffset.UtcNow.AddMinutes(1), release);
